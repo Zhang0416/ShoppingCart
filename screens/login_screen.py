@@ -6,6 +6,7 @@ from kivymd.uix.label import MDLabel
 from kivymd.uix.dialog import MDDialog
 from kivymd.uix.button import MDFlatButton
 from kivymd.uix.snackbar import MDSnackbar
+from kivymd.uix.scrollview import MDScrollView
 from kivy.metrics import dp, sp
 
 import json
@@ -182,12 +183,19 @@ class LoginScreen(Screen):
         self._build_ui()
 
     def _build_ui(self):
+        # 根布局使用ScrollView，适配Android软键盘弹出时输入框自动上移
+        root_scroll = MDScrollView(do_scroll_x=False, do_scroll_y=True)
+
         layout = MDBoxLayout(
             orientation='vertical',
             padding=dp(40),
             spacing=dp(30),
-            pos_hint={'center_x': 0.5, 'center_y': 0.5}
+            size_hint_y=None
         )
+        layout.bind(minimum_height=layout.setter('height'))
+
+        # 顶部占位，保持视觉居中
+        layout.add_widget(MDLabel(size_hint_y=None, height=dp(120)))
 
         # 标题
         title = MDLabel(
@@ -196,6 +204,8 @@ class LoginScreen(Screen):
             font_style="Headline1",
             font_size=sp(48),  # 字体用 sp（可随系统字体缩放）
             theme_text_color="Primary",
+            size_hint_y=None,
+            height=dp(60)
         )
 
         # 手机号输入（带眼睛图标，无切换功能）
@@ -306,7 +316,11 @@ class LoginScreen(Screen):
         # layout.add_widget(forgot_btn)
         layout.add_widget(demo_btn)
 
-        self.add_widget(layout)
+        # 底部占位，确保键盘弹出时下方有足够滚动空间
+        layout.add_widget(MDLabel(size_hint_y=None, height=dp(200)))
+
+        root_scroll.add_widget(layout)
+        self.add_widget(root_scroll)
 
     def toggle_password_visibility(self, *args):
         """切换密码可见性"""
@@ -378,6 +392,8 @@ class LoginScreen(Screen):
         """显示注册对话框"""
         self.dialog = MDDialog(
             title="注册账号",
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             type="custom",
             content_cls=MDBoxLayout(
                 orientation='vertical',

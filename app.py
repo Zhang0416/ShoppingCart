@@ -2,10 +2,23 @@ from kivy.uix.screenmanager import ScreenManager
 from kivymd.app import MDApp
 from kivymd.uix.label import MDLabel
 from kivymd.uix.snackbar import MDSnackbar
+from kivymd.uix.dialog import MDDialog
 from kivy.metrics import sp
+from kivy.core.window import Window
+from kivy.utils import platform
+
+# Patch MDDialog: 默认 size_hint_y=None，避免 dialog 高度占满窗口
+# 导致 BaseDialog 的 RoundedRectangle 在 DialogContainer 之外露出黑色背景
+_original_md_dialog_init = MDDialog.__init__
+def _patched_md_dialog_init(self, *args, **kwargs):
+    if 'size_hint_y' not in kwargs and 'size_hint' not in kwargs:
+        kwargs['size_hint_y'] = None
+    _original_md_dialog_init(self, *args, **kwargs)
+MDDialog.__init__ = _patched_md_dialog_init
 
 from screens.assets.config_chinese import register_chinese_font, set_kivymd_global_font
 from screens.components.models import ShoppingCart, OrderManager, InventoryManager, Database
+from screens.components.bluetooth_printer import BluetoothPrinterManager
 from screens.login_screen import LoginScreen, UserManager
 from screens.home_screen import HomeScreen
 from screens.product_screen import ProductScreen
@@ -15,8 +28,8 @@ from screens.profile_screen import ProfileScreen
 from screens.orders_screen import OrdersScreen
 from screens.inventory_screen import InventoryScreen
 
-from kivy.config import Config
-Config.set('input', 'keyboard_mode', 'system')
+import os
+from kivy.resources import resource_add_path
 
 
 class ShoppingCartApp(MDApp):
@@ -31,12 +44,76 @@ class ShoppingCartApp(MDApp):
         self.user_manager = UserManager()
         self.user_info = None
         self.current_user = None
+        # 蓝牙打印机管理器
+        self.bluetooth_printer_manager = BluetoothPrinterManager()
+        # 应用版本号（从 buildozer.spec 读取）
+        self.app_version = self._load_app_version()
+
+    def _load_app_version(self):
+        """读取应用版本号：PC端从 buildozer.spec 读取，Android端从 PackageManager 读取"""
+        import re
+        from kivy.utils import platform
+
+        # PC 端：直接读取 buildozer.spec
+        try:
+            spec_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'buildozer.spec')
+            with open(spec_path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    m = re.match(r'^version\s*=\s*(\S+)', line.strip())
+                    if m:
+                        return m.group(1)
+        except Exception:
+            pass
+
+        # Android 端：通过 PackageManager 读取 versionName（buildozer.spec 中的 version）
+        if platform == 'android':
+            try:
+                from jnius import autoclass
+                PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                activity = PythonActivity.mActivity
+                pm = activity.getPackageManager()
+                pn = activity.getPackageName()
+                pi = pm.getPackageInfo(pn, 0)
+                return str(pi.versionName)
+            except Exception:
+                pass
+
+        return "1.0.0"
 
     def build(self):
         """构建应用"""
         self.theme_cls.theme_style = "Light"  # 浅色主题
         self.theme_cls.primary_palette = "Blue"
         self.theme_cls.accent_palette = "Orange"
+
+        # 平台适配：移动端全屏自适应，PC端固定为手机尺寸
+        if platform in ('android', 'ios'):
+            Window.fullscreen = 'auto'
+        else:
+            # PC端模拟 6.7 英寸手机屏幕（约 450×900 像素）
+            Window.size = (450, 900)
+            Window.minimum_width = 400
+            Window.minimum_height = 800
+            Window.maximum_width = 500
+            Window.maximum_height = 1000
+
+        # Android软键盘适配：输入框自动滚动到键盘上方，避免被遮挡
+        if platform == 'android':
+            Window.softinput_mode = 'below_target'
+            try:
+                from jnius import autoclass
+                PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                LayoutParams = autoclass('android.view.WindowManager$LayoutParams')
+                activity = PythonActivity.mActivity
+                activity.getWindow().setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            except Exception:
+                pass
+
+        # 0. 注册图片资源根目录，确保运行时保存的图片能被找到
+        if platform == 'android':
+            resource_add_path(self.user_data_dir)
+        else:
+            resource_add_path(os.path.dirname(os.path.abspath(__file__)))
 
         # 1. 注册中文字体（全局仅需调用一次）
         register_chinese_font()
@@ -89,8 +166,34 @@ class ShoppingCartApp(MDApp):
         """显示库存管理"""
         self.screen_manager.current = "inventory"
 
+    def resolve_image_path(self, image_path):
+        """将图片相对路径解析为当前平台的绝对路径。
+        仅对运行时添加的图片（存在于文件系统中）返回绝对路径；
+        预打包的图片（APK assets 中）保留相对路径，让 resource_find 查找。"""
+        if not image_path:
+            return ""
+        if image_path.startswith(('http://', 'https://')):
+            return image_path
+        if image_path.startswith('./'):
+            image_path = image_path[2:]
+        if platform == 'android':
+            abs_path = os.path.join(self.user_data_dir, image_path)
+            # 运行时添加的图片存在于 user_data_dir，返回绝对路径
+            if os.path.exists(abs_path):
+                return abs_path
+            # 预打包图片在 APK assets 中，去掉 ./ 前缀让 resource_find 查找
+            return image_path
+        else:
+            project_root = os.path.dirname(os.path.abspath(__file__))
+            abs_path = os.path.join(project_root, image_path)
+            if os.path.exists(abs_path):
+                return abs_path
+            return image_path
+
     def add_to_cart(self, product_id):
         """添加商品到购物车"""
+        from kivy.clock import Clock
+
         product = self.db.get_product(product_id)
         if product:
             if product.stock <= 0:
@@ -100,12 +203,18 @@ class ShoppingCartApp(MDApp):
                 return False
 
             self.cart.add_item(product, 1)
-            # 更新购物车界面
-            cart_screen = self.screen_manager.get_screen("cart")
-            cart_screen.update_cart()
-            # 更新商品界面 购物车徽章
+
+            # 更新商品界面 购物车徽章（轻量级，同步执行）
             product_screen = self.screen_manager.get_screen("products")
             product_screen.update_badge_color_text(self.cart.item_count)
+
+            # 购物车界面更新延迟到下一帧：
+            # 1. 购物车页面大概率不在当前屏幕，不需要同步阻塞
+            # 2. 避免在商品页面点击时同步重建大量 widget 导致卡顿
+            def _update_cart_ui(dt):
+                cart_screen = self.screen_manager.get_screen("cart")
+                cart_screen.update_cart()
+            Clock.schedule_once(_update_cart_ui, 0)
 
             # 显示成功消息
             MDSnackbar(
@@ -127,6 +236,12 @@ class ShoppingCartApp(MDApp):
             return
 
         self.cart.update_quantity(product_id, quantity)
+        cart_screen = self.screen_manager.get_screen("cart")
+        cart_screen.update_cart()
+
+    def update_cart_item_discount(self, product_id, discount_price):
+        """更新购物车商品折扣价"""
+        self.cart.update_discount_price(product_id, discount_price)
         cart_screen = self.screen_manager.get_screen("cart")
         cart_screen.update_cart()
 

@@ -11,15 +11,19 @@ from kivymd.uix.menu import MDDropdownMenu
 from kivymd.uix.list import MDList, ThreeLineListItem
 from kivymd.uix.scrollview import MDScrollView
 from kivy.metrics import dp
+from kivy.app import App
+from datetime import datetime
+import hashlib
+import os
 
 from .assets.config_chinese import CHINESE_FONT_NAME
-from .orders_screen import OrdersScreen
 
 
 class CheckoutScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.name = "checkout"
+        self.selected_payment = "cash"
         self._build_ui()
 
     def _build_ui(self):
@@ -57,12 +61,97 @@ class CheckoutScreen(Screen):
         toolbar.add_widget(back_btn)
         toolbar.add_widget(title)
 
-        # 订单信息卡片
+        # 1. 收货人信息卡片
+        self.receiver_card = MDCard(
+            orientation='vertical',
+            size_hint=(1, None),
+            height=dp(130),
+            padding=dp(15),
+            spacing=dp(5),
+            elevation=dp(4),
+            radius=[dp(10)]
+        )
+        receiver_title = MDLabel(
+            text="收货人信息",
+            theme_text_color="Primary",
+            font_style="Subtitle1",
+            size_hint=(1, None),
+            height=dp(30)
+        )
+        self.receiver_name_label = MDLabel(
+            text="收货人：--",
+            theme_text_color="Secondary",
+            font_style="Caption",
+            size_hint=(1, None),
+            height=dp(22)
+        )
+        self.receiver_phone_label = MDLabel(
+            text="电话：--",
+            theme_text_color="Secondary",
+            font_style="Caption",
+            size_hint=(1, None),
+            height=dp(22)
+        )
+        self.receiver_address_label = MDLabel(
+            text="地址：--",
+            theme_text_color="Secondary",
+            font_style="Caption",
+            size_hint_y=None,
+            height=dp(22)
+        )
+        # 地址自适应高度，并同步更新卡片高度
+        self.receiver_address_label.bind(
+            width=lambda inst, w: setattr(inst, 'text_size', (w, None)),
+            texture_size=lambda inst, ts: (
+                setattr(inst, 'height', max(ts[1], dp(22))),
+                setattr(self.receiver_card, 'height', dp(110) + max(ts[1], dp(22)))
+            )
+        )
+        self.receiver_card.add_widget(receiver_title)
+        self.receiver_card.add_widget(self.receiver_name_label)
+        self.receiver_card.add_widget(self.receiver_phone_label)
+        self.receiver_card.add_widget(self.receiver_address_label)
+
+        # 2. 商品详情卡片（固定高度，内部可滚动）
+        self.items_card = MDCard(
+            orientation='vertical',
+            size_hint=(1, None),
+            height=dp(360),
+            padding=dp(10),
+            spacing=dp(5),
+            elevation=dp(4),
+            radius=[dp(10)]
+        )
+
+        items_title = MDLabel(
+            text="商品详情",
+            theme_text_color="Primary",
+            font_style="Subtitle1",
+            size_hint=(1, None),
+            height=dp(30)
+        )
+        self.items_card.add_widget(items_title)
+
+        self.items_scroll = MDScrollView(size_hint=(1, 1))
+        self.items_table_layout = MDBoxLayout(
+            orientation='vertical',
+            size_hint=(1, None),
+            height=dp(0),
+            padding=dp(5),
+            spacing=dp(2)
+        )
+        self.items_table_layout.bind(
+            minimum_height=self.items_table_layout.setter('height')
+        )
+        self.items_scroll.add_widget(self.items_table_layout)
+        self.items_card.add_widget(self.items_scroll)
+
+        # 3. 订单金额卡片
         order_card = MDCard(
             orientation='vertical',
             size_hint=(1, None),
-            height=dp(200),
-            padding=dp(20),
+            height=dp(120),
+            padding=dp(15),
             spacing=dp(10),
             elevation=dp(4),
             radius=[dp(10)]
@@ -72,144 +161,40 @@ class CheckoutScreen(Screen):
         self.subtotal_label = MDLabel(
             text="商品总价: ¥0.00",
             theme_text_color="Primary",
-            font_style="Subtitle2"
-        )
-
-        # 运费
-        shipping_label = MDLabel(
-            text="运费: ¥0.00",
-            theme_text_color="Primary",
-            font_style="Subtitle2"
+            font_style="Subtitle1"
         )
 
         # 优惠
         discount_layout = MDBoxLayout(
             orientation='horizontal',
             size_hint=(1, None),
-            height=dp(50),  # 尺寸用 dp
-            spacing=dp(20)
+            height=dp(22),
+            spacing=dp(10)
         )
-        discount_label = MDLabel(
-            text="优惠:",
+        self.discount_label = MDLabel(
+            text="优惠金额: ¥0.00",
             theme_text_color="Secondary",
-            font_style="Subtitle2",
-            size_hint=(0.2, 1)
+            font_style="Subtitle1",
         )
-        discount_set_btn = MDRaisedButton(
-            text="设置",
-            size_hint=(0.2, 0.8),
-            on_release=lambda x: self.discount_set_function()
-        )
-        self.discount_input_label = MDTextField(
-            hint_text="输入优惠金额",
-            # helper_text="输入优惠金额",
-            mode="rectangle",
-            input_filter="int",  # 可选：只允许输入数字
-            size_hint=(0.6, None),
-            height=dp(50)
-        )
-        self.discount_input_label.font_name_hint_text = CHINESE_FONT_NAME
-        # self.discount_input_label.font_name_helper_text = CHINESE_FONT_NAME
-        discount_layout.add_widget(discount_label)
-        discount_layout.add_widget(self.discount_input_label)
-        discount_layout.add_widget(discount_set_btn)
+        discount_layout.add_widget(self.discount_label)
 
         # 总计
         self.total_label = MDLabel(
             text="应付总额: ¥0.00",
             theme_text_color="Error",
-            font_style="Subtitle2"
-        )
-
-        order_card.add_widget(self.subtotal_label)
-        # order_card.add_widget(shipping_label)
-        order_card.add_widget(discount_layout)
-        order_card.add_widget(self.total_label)
-
-        # 收货地址卡片
-        address_card = MDCard(
-            orientation='horizontal',
-            size_hint=(1, None),
-            height=dp(80),
-            padding=dp(20),
-            spacing=dp(10),
-            elevation=dp(4),
-            radius=[dp(10)]
-        )
-
-        # address_title = MDLabel(
-        #     text="收货地址",
-        #     theme_text_color="Primary",
-        #     font_style="Subtitle1"
-        # )
-
-        self.address_label = MDLabel(
-            text="选择收件人信息",
-            theme_text_color="Hint",
-            font_style="Subtitle2"
-        )
-
-        self.change_address_btn = MDRaisedButton(
-            text="点击选择",
-            size_hint=(None, 1),
-            # size=("200sp", "40sp"),
-            md_bg_color=(0.6, 0.4, 0.6, 1),
-            on_release=self.open_address_menu
-        )
-
-        # address_card.add_widget(address_title)
-        address_card.add_widget(self.address_label)
-        address_card.add_widget(self.change_address_btn)
-
-        # 支付方式卡片
-        payment_card = MDCard(
-            orientation='vertical',
-            size_hint=(1, None),
-            height=dp(200),
-            padding=dp(20),
-            spacing=dp(10),
-            elevation=dp(4),
-            radius=[dp(10)]
-        )
-
-        payment_title = MDLabel(
-            text="支付方式",
-            theme_text_color="Primary",
             font_style="Subtitle1"
         )
 
-        # 支付方式选择
-        payment_layout = MDBoxLayout(orientation='vertical', spacing=10)
-
-        self.payment_methods = [
-            ("wechat", "微信支付", "wechat"),
-            ("alipay", "支付宝", "alipay"),
-            ("card", "银行卡支付", "credit-card"),
-            ("cash", "货到付款", "cash")
-        ]
-
-        self.selected_payment = "cash"
-
-        for method_id, method_name, icon in self.payment_methods:
-            method_btn = MDRaisedButton(
-                text=method_name,
-                icon=icon,
-                size_hint=(1, None),
-                height=dp(40)
-            )
-            method_btn.bind(
-                on_release=lambda x, m=method_id: self.select_payment(m)
-            )
-            payment_layout.add_widget(method_btn)
-
-        payment_card.add_widget(payment_title)
-        payment_card.add_widget(payment_layout)
+        order_card.add_widget(self.subtotal_label)
+        order_card.add_widget(discount_layout)
+        order_card.add_widget(self.total_label)
 
         # 提交订单按钮
         submit_btn = MDRaisedButton(
             text="提交订单",
             size_hint=(1, None),
-            height=dp(100),
+            height=dp(56),
+            font_size=dp(18),
             md_bg_color=(0.2, 0.8, 0.4, 1),
             pos_hint={'center_x': 0.5}
         )
@@ -221,9 +206,9 @@ class CheckoutScreen(Screen):
         )
 
         main_layout.add_widget(toolbar)
+        main_layout.add_widget(self.receiver_card)
+        main_layout.add_widget(self.items_card)
         main_layout.add_widget(order_card)
-        main_layout.add_widget(address_card)
-        # main_layout.add_widget(payment_card)
         main_layout.add_widget(empty_label)
         main_layout.add_widget(submit_btn)
 
@@ -235,73 +220,129 @@ class CheckoutScreen(Screen):
 
     def update_order_info(self):
         """更新订单信息"""
-        from kivy.app import App
         app = App.get_running_app()
 
-        self.subtotal_label.text = f"商品总价: ¥{app.cart.subtotal:.1f}"
-        self.total_label.text = f"应付总额: ¥{app.cart.total:.1f}"
+        # 更新收货人信息
+        cart_screen = app.screen_manager.get_screen("cart")
+        address_text = cart_screen.address_label.text
+        if address_text and '~' in address_text and address_text != "选择收件人信息":
+            parts = address_text.split('~')
+            if len(parts) >= 3:
+                self.receiver_name_label.text = f"收货人：{parts[0]}"
+                self.receiver_phone_label.text = f"电话：{parts[1]}"
+                self.receiver_address_label.text = f"地址：{'~'.join(parts[2:])}"
+            else:
+                self.receiver_name_label.text = f"收货人：{parts[0] if parts else '--'}"
+                self.receiver_phone_label.text = f"电话：{parts[1] if len(parts) > 1 else '--'}"
+                self.receiver_address_label.text = f"地址：{address_text}"
+        else:
+            self.receiver_name_label.text = "收货人：--"
+            self.receiver_phone_label.text = "电话：--"
+            self.receiver_address_label.text = "地址：--"
 
-    def discount_set_function(self):
-        """更新订单信息"""
-        from kivy.app import App
-        app = App.get_running_app()
+        original_subtotal = sum(item.suggest * item.quantity for item in app.cart.items.values())
+        item_discount = app.cart.item_discount
+        final_total = original_subtotal - item_discount
 
-        if len(self.discount_input_label.text) > 0 and self.discount_input_label.text.isdigit():
-            val = float(self.discount_input_label.text)
-            if val >= app.cart.subtotal * 0.3:
-                MDSnackbar(
-                    MDLabel(text=f"优惠不能低于3折", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))
-                ).open()
-                return
-            app.cart.set_coupon(val)
-            self.total_label.text = f"应付总额: ¥{app.cart.total:.1f}"
+        self.subtotal_label.text = f"商品总价：¥{original_subtotal:.1f}"
+        self.discount_label.text = f"优惠金额：¥{item_discount:.1f}"
+        self.total_label.text = f"应付总额：¥{final_total:.1f}"
 
-    def open_address_menu(self, *args):
-        from kivy.app import App
-        app = App.get_running_app()
+        self._update_items_table(app)
 
-        # 查找用户
-        user = None
-        for u in app.user_manager.users:
-            if u["phone"] == app.current_user['phone']:
-                user = u
-                break
+    def _update_items_table(self, app):
+        """更新商品详情表格——逐行独立布局，名称自适应高度"""
+        self.items_table_layout.clear_widgets()
 
-        if not user:
+        if not app.cart.items:
+            empty_label = MDLabel(
+                text="暂无商品",
+                theme_text_color="Hint",
+                font_style="Caption",
+                halign="center"
+            )
+            self.items_table_layout.add_widget(empty_label)
             return
 
-        # 创建下拉菜单
-        self.menu = MDDropdownMenu(
-            caller=self.change_address_btn,
-            items=[
-                {
-                    "text": address,
-                    "viewclass": "OneLineListItem",
-                    "height": dp(50),
-                    "on_release": lambda x=address: self.select_address(x),
-                } for address in user['usual_address']
-            ],
-            width_mult=1,
-            # max_height=300,
-            # position="center",
-            hor_growth="right",  # 水平向右扩展（避免左侧裁剪）
+        # 表头
+        header = MDBoxLayout(
+            orientation='horizontal',
+            size_hint=(1, None),
+            height=dp(20),
+            spacing=dp(2)
         )
-        self.menu.width = dp(500)
-        # 打开菜单
-        self.menu.open()
-        # print("Menu width:", self.menu.width)  # 查看实际像素值
+        headers = [("名称", 0.35), ("数量", 0.15), ("零售价", 0.25), ("折扣价", 0.25)]
+        for text, ratio in headers:
+            lbl = MDLabel(
+                text=text,
+                theme_text_color="Secondary",
+                font_style="Caption",
+                size_hint=(ratio, 1),
+                halign="center",
+                bold=True
+            )
+            header.add_widget(lbl)
+        self.items_table_layout.add_widget(header)
 
-    def select_address(self, address):
-        """选择地址"""
-        # self.selected_address = address
-        # self.root.ids.selected_address_label.text = address
-        # self.root.ids.address_btn.text = "已选择地址"
-        self.address_label.text = address
-        self.address_label.theme_text_color = "Primary"
+        # 数据行
+        for item in app.cart.items.values():
+            original_ss = float(item.suggest) * item.quantity
+            discount_price = item.discount_price if item.discount_price is not None else item.suggest
+            discount_ss = float(discount_price) * item.quantity
 
-        # 关闭菜单
-        if self.menu:
-            self.menu.dismiss()
+            row = MDBoxLayout(
+                orientation='horizontal',
+                size_hint=(1, None),
+                height=dp(20),
+                spacing=dp(2)
+            )
+
+            name_lbl = MDLabel(
+                text=f"• {item.product_name}",
+                theme_text_color="Secondary",
+                font_style="Caption",
+                size_hint=(0.35, None),
+                valign="center",
+                height=dp(20)
+            )
+            name_lbl.bind(
+                width=lambda inst, w: setattr(inst, 'text_size', (w, None)),
+                texture_size=lambda inst, ts, r=row: [
+                    setattr(inst, 'height', max(ts[1], dp(20))),
+                    setattr(r, 'height', max(ts[1], dp(20)))
+                ]
+            )
+
+            qty_lbl = MDLabel(
+                text=f"×{item.quantity}",
+                theme_text_color="Secondary",
+                font_style="Caption",
+                size_hint=(0.15, 1),
+                halign="center",
+                valign="center"
+            )
+            orig_lbl = MDLabel(
+                text=f"¥{original_ss:.1f}",
+                theme_text_color="Secondary",
+                font_style="Caption",
+                size_hint=(0.25, 1),
+                halign="right",
+                valign="center"
+            )
+            disc_lbl = MDLabel(
+                text=f"¥{discount_ss:.1f}",
+                theme_text_color="Secondary",
+                font_style="Caption",
+                size_hint=(0.25, 1),
+                halign="right",
+                valign="center"
+            )
+
+            row.add_widget(name_lbl)
+            row.add_widget(qty_lbl)
+            row.add_widget(orig_lbl)
+            row.add_widget(disc_lbl)
+            self.items_table_layout.add_widget(row)
 
     def select_payment(self, method_id):
         """选择支付方式"""
@@ -309,7 +350,6 @@ class CheckoutScreen(Screen):
 
     def submit_order(self, *args):
         """提交订单"""
-        from kivy.app import App
         app = App.get_running_app()
 
         # 检查库存
@@ -323,16 +363,19 @@ class CheckoutScreen(Screen):
                 return
 
         # 创建订单数据
-        from datetime import datetime
+        original_subtotal = sum(item.suggest * item.quantity for item in app.cart.items.values())
+        item_discount = app.cart.item_discount
+        final_total = original_subtotal - item_discount
+
         order_data = {
             'items': [],
-            'subtotal': app.cart.subtotal,
-            'discount': app.cart.discount,
-            'total': app.cart.total,
-            'address': self.address_label.text,
+            'subtotal': original_subtotal,
+            'discount': item_discount,
+            'total': final_total,
+            'address': app.screen_manager.get_screen("cart").address_label.text,
             'payment_method': self.selected_payment,
-            'order_id': self.generate_order_id(),  # 由 complete_order 方法生成
-            'order_time': datetime.now().strftime("%Y-%m-%d %H:%M:%S")  # 由 complete_order 方法生成
+            'order_id': self.generate_order_id(),
+            'order_time': datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         }
 
         # 转换购物车项
@@ -340,7 +383,9 @@ class CheckoutScreen(Screen):
             item_dict = {
                 'product_id': item.product_id,
                 'product_name': item.product_name,
-                'price': float(item.price),
+                'price': float(item.price),  # 成本价
+                'suggest': float(item.suggest),  # 零售价
+                'discount_price': float(item.discount_price) if item.discount_price is not None else float(item.suggest),
                 'quantity': item.quantity,
                 'image': item.image,
                 'specifications': item.specifications
@@ -354,8 +399,8 @@ class CheckoutScreen(Screen):
         self.confirm_order_dialog = MDDialog(
             title="订单创建成功",
             type="custom",
-            size_hint_x=None,
-            width=dp(320),
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             content_cls=MDBoxLayout(
                 orientation='vertical',
                 spacing=dp(10),
@@ -386,7 +431,9 @@ class CheckoutScreen(Screen):
 
     def view_order(self, order):
         """ 调用 订单管理界面 的显示详情函数 """
-        OrdersScreen().show_order_detail(order, has_delete=False)  # 仅供查看，不包含删除按钮
+        app = App.get_running_app()
+        orders_screen = app.screen_manager.get_screen("orders")
+        orders_screen.show_order_detail(order, has_delete=False)  # 仅供查看，不包含删除按钮
 
     def generate_order_id(self, length: int = 40) -> str:
         """
@@ -394,8 +441,6 @@ class CheckoutScreen(Screen):
         :param length: 长度（SHA-1默认40位，SHA-256默认64位，建议≤40）
         :return: 十六进制随机字符串
         """
-        import hashlib
-        import os
         # 1. 生成高熵随机字节（20字节=160位，对应SHA-1的40位哈希）
         random_bytes = os.urandom(20)  # os.urandom是系统级高熵随机数，比random模块更安全
 
@@ -410,10 +455,7 @@ class CheckoutScreen(Screen):
     def go_back(self, *args):
         if hasattr(self, 'confirm_order_dialog') and self.confirm_order_dialog:
             self.confirm_order_dialog.dismiss()
-        if hasattr(self, 'menu') and self.menu:
-            self.menu.dismiss()
 
         """返回购物车"""
-        from kivy.app import App
         app = App.get_running_app()
         app.show_cart()

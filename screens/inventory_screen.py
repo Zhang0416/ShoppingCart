@@ -16,7 +16,18 @@ from kivymd.uix.chip import MDChip
 from kivymd.uix.floatlayout import MDFloatLayout
 from kivymd.uix.snackbar import MDSnackbar
 from kivy.metrics import dp, sp
+from kivy.uix.image import Image
+from kivy.uix.gridlayout import GridLayout
+from kivy.uix.widget import Widget
+from kivy.utils import platform
+from kivy.logger import Logger
+from kivy.clock import Clock
+from kivy.app import App
+from kivy.core.window import Window
 import json
+import os
+import shutil
+import uuid
 
 from .components.models import ProductCategory
 from .assets.config_chinese import CHINESE_FONT_NAME
@@ -174,7 +185,6 @@ class StatsTab(MDFloatLayout, MDTabsBase):
 
     def add_product_callback(self, *args):
         """添加商品回调"""
-        from kivy.app import App
         app = App.get_running_app()
         inventory_screen = app.root.get_screen("inventory")
         if inventory_screen:
@@ -182,7 +192,6 @@ class StatsTab(MDFloatLayout, MDTabsBase):
 
     def add_category_callback(self, *args):
         """添加分类回调"""
-        from kivy.app import App
         app = App.get_running_app()
         inventory_screen = app.root.get_screen("inventory")
         if inventory_screen:
@@ -204,6 +213,7 @@ class ProductsTab(MDFloatLayout, MDTabsBase):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self._batch_event = None
         self.build_ui()
 
     def build_ui(self):
@@ -241,9 +251,15 @@ class ProductsTab(MDFloatLayout, MDTabsBase):
         filter_card.add_widget(self.search_input)
         filter_card.add_widget(self.category_filter_btn)
 
-        # 商品列表
+        # 商品列表（两列网格布局，显示更多商品）
         self.product_scroll = MDScrollView()
-        self.product_list = MDList()
+        self.product_list = GridLayout(
+            cols=2,
+            spacing=dp(5),
+            padding=dp(5),
+            size_hint_y=None
+        )
+        self.product_list.bind(minimum_height=self.product_list.setter('height'))
         self.product_scroll.add_widget(self.product_list)
 
         layout.add_widget(filter_card)
@@ -252,15 +268,54 @@ class ProductsTab(MDFloatLayout, MDTabsBase):
         self.add_widget(layout)
 
     def show_category_menu(self, *args):
-        """显示分类菜单"""
-        from kivy.app import App
+        """显示分类菜单（独立创建，不依赖 InventoryScreen.category_menu）"""
         app = App.get_running_app()
-        inventory_screen = app.root.get_screen("inventory")
-        if inventory_screen and inventory_screen.category_menu:
-            inventory_screen.category_menu.open()
+
+        categories = app.inventory_manager.get_categories()
+
+        menu_items = [
+            {
+                "text": "全部分类",
+                "viewclass": "OneLineListItem",
+                "on_release": lambda x="全部": self.filter_by_category(x)
+            }
+        ]
+
+        for category in categories:
+            menu_items.append({
+                "text": category.name,
+                "viewclass": "OneLineListItem",
+                "on_release": lambda x=category.name: self.filter_by_category(x)
+            })
+
+        if self.category_filter_btn:
+            self.category_menu = MDDropdownMenu(
+                caller=self.category_filter_btn,
+                items=menu_items,
+                width_mult=dp(4),
+                hor_growth="left",
+            )
+            self.category_menu.open()
+
+    def filter_by_category(self, category_name):
+        """按分类筛选商品"""
+        self.category_filter_btn.text = category_name
+
+        app = App.get_running_app()
+        products = app.inventory_manager.get_all_products()
+
+        self.load_products(products, category_filter=category_name)
+
+        if hasattr(self, 'category_menu') and self.category_menu:
+            self.category_menu.dismiss()
 
     def load_products(self, products, category_filter=None):
-        """加载商品"""
+        """加载商品（支持分批加载，避免阻塞主线程）"""
+        # 取消之前的分批加载
+        if self._batch_event:
+            self._batch_event.cancel()
+            self._batch_event = None
+
         self.product_list.clear_widgets()
 
         # 应用分类筛选
@@ -282,132 +337,119 @@ class ProductsTab(MDFloatLayout, MDTabsBase):
             self.product_list.add_widget(empty_label)
             return
 
-        for product in products:
-            # 创建商品卡片
-            product_card = MDCard(
-                orientation='vertical',
-                size_hint=(1, None),
-                height=dp(180),
-                padding=dp(15),
-                spacing=dp(10),
-                elevation=dp(2),
-                radius=[dp(15)],
-                ripple_behavior=True
-            )
+        # 分批添加 widget，Android 每帧只加载 1 个，PC 每帧 2 个
+        # 商品管理卡片已大幅简化：MDRaisedButton -> MDIconButton，去掉 ripple，降低 elevation
+        batch_size = 1 if platform == 'android' else 2
+        index = [0]
 
-            # 商品信息
-            info_layout = MDBoxLayout(
-                orientation='vertical',
-                size_hint=(1, 0.7)
-            )
+        def add_batch(dt):
+            start = index[0]
+            end = min(start + batch_size, len(products))
+            for i in range(start, end):
+                product = products[i]
+                # 创建商品卡片（轻量版，无 ripple，低 elevation）
+                product_card = MDCard(
+                    orientation='vertical',
+                    size_hint=(1, None),
+                    height=dp(136),
+                    padding=dp(8),
+                    spacing=dp(2),
+                    elevation=dp(1),
+                    radius=[dp(10)],
+                )
 
-            # 名称和价格
-            name_price_layout = MDBoxLayout(
-                orientation='horizontal',
-                size_hint=(1, None),
-                height=dp(30)
-            )
+                # 商品名称独占一行
+                name_label = MDLabel(
+                    text=product.name,
+                    theme_text_color="Primary",
+                    font_style="Subtitle1",
+                    size_hint_y=None,
+                    height=dp(32),
+                    halign="center",
+                )
 
-            name_label = MDLabel(
-                text=product.name,
-                theme_text_color="Primary",
-                font_style="Headline6",
-                size_hint=(0.7, 1)
-            )
+                # 分类 小字
+                cate_label = MDLabel(
+                    text=f"{product.category}",
+                    theme_text_color="Secondary",
+                    font_style="Caption",
+                    size_hint_y=None,
+                    height=dp(18),
+                    halign="center"
+                )
 
-            price_label = MDLabel(
-                text=f"¥{product.price:.1f}",
-                theme_text_color="Error",
-                size_hint=(0.3, 1),
-                halign="right"
-            )
+                # 价格、库存放在同一行，价格用紫色，库存用橙色区分，字体加大
+                info_label = MDLabel(
+                    text=f"[color=ff8800]库存 {product.stock}[/color] · [color=8844ff]¥{product.price:.1f}[/color]\n",
+                    markup=True,
+                    theme_text_color="Secondary",
+                    font_style="Body2",
+                    size_hint_y=None,
+                    height=dp(36),
+                    halign="center",
+                )
 
-            name_price_layout.add_widget(name_label)
-            name_price_layout.add_widget(price_label)
+                # 操作按钮（更小的 MDIconButton，颜色柔和不抢眼）
+                actions_layout = MDBoxLayout(
+                    orientation='horizontal',
+                    size_hint=(1, None),
+                    height=dp(28),
+                )
 
-            # 分类和库存
-            category_stock_layout = MDBoxLayout(
-                orientation='horizontal',
-                size_hint=(1, None),
-                height=dp(25)
-            )
+                adjust_btn = MDIconButton(
+                    icon="archive-edit",
+                    theme_text_color="Custom",
+                    text_color=(0.2, 0.2, 0.8, 0.8),
+                    size_hint=(None, None),
+                    size=(dp(24), dp(24)),
+                    pos_hint={'center_y': 0.5},
+                )
+                adjust_btn.bind(on_release=lambda x, p=product: self.adjust_stock(p))
 
-            # 分类标签
-            category_label = MDLabel(
-                text=product.category,
-                theme_text_color="Secondary",
-                size_hint=(0.5, 1),
-                halign="left"
-            )
+                edit_btn = MDIconButton(
+                    icon="pencil",
+                    theme_text_color="Custom",
+                    text_color=(0.2, 0.6, 0.2, 0.8),
+                    size_hint=(None, None),
+                    size=(dp(24), dp(24)),
+                    pos_hint={'center_y': 0.5},
+                )
+                edit_btn.bind(on_release=lambda x, p=product: self.edit_product(p))
 
-            stock_label = MDLabel(
-                text=f"库存：{product.stock}",
-                theme_text_color="Secondary",
-                size_hint=(0.5, 1),
-                halign="right"
-            )
+                delete_btn = MDIconButton(
+                    icon="delete",
+                    theme_text_color="Custom",
+                    text_color=(0.8, 0.3, 0.3, 0.8),
+                    size_hint=(None, None),
+                    size=(dp(24), dp(24)),
+                    pos_hint={'center_y': 0.5},
+                )
+                delete_btn.bind(on_release=lambda x, p=product: self.delete_product(p))
 
-            category_stock_layout.add_widget(category_label)
-            category_stock_layout.add_widget(stock_label)
+                # 使用 Widget 占位实现按钮水平平均分布
+                actions_layout.add_widget(adjust_btn)
+                actions_layout.add_widget(Widget())
+                actions_layout.add_widget(edit_btn)
+                actions_layout.add_widget(Widget())
+                actions_layout.add_widget(delete_btn)
 
-            # 描述
-            desc_label = MDLabel(
-                text=product.description[:50] + "..." if len(product.description) > 50 else product.description,
-                theme_text_color="Hint",
-                font_style="Caption",
-                size_hint_y=None,
-                height=dp(40)
-            )
+                product_card.add_widget(name_label)
+                product_card.add_widget(cate_label)
+                product_card.add_widget(info_label)
+                product_card.add_widget(actions_layout)
 
-            info_layout.add_widget(name_price_layout)
-            info_layout.add_widget(category_stock_layout)
-            info_layout.add_widget(desc_label)
+                self.product_list.add_widget(product_card)
 
-            # 操作按钮
-            actions_layout = MDBoxLayout(
-                orientation='horizontal',
-                size_hint=(1, None),
-                height=dp(40),
-                spacing=dp(10)
-            )
+            index[0] = end
+            if index[0] >= len(products):
+                if self._batch_event:
+                    self._batch_event.cancel()
+                self._batch_event = None
 
-            # 调整库存按钮
-            adjust_btn = MDRaisedButton(
-                text="调整库存",
-                size_hint=(0.33, 1),
-                md_bg_color=(0.2, 0.8, 0.6, 1)
-            )
-            adjust_btn.bind(on_release=lambda x, p=product: self.adjust_stock(p))
-
-            # 编辑按钮
-            edit_btn = MDRaisedButton(
-                text="编辑",
-                size_hint=(0.33, 1),
-                md_bg_color=(0.2, 0.4, 0.2, 1)
-            )
-            edit_btn.bind(on_release=lambda x, p=product: self.edit_product(p))
-
-            # 删除按钮
-            delete_btn = MDRaisedButton(
-                text="删除",
-                # theme_text_color="Error",
-                size_hint=(0.33, 1),
-                md_bg_color=(0.6, 0.4, 0.6, 1)
-            )
-            delete_btn.bind(on_release=lambda x, p=product: self.delete_product(p))
-
-            actions_layout.add_widget(adjust_btn)
-            actions_layout.add_widget(edit_btn)
-            actions_layout.add_widget(delete_btn)
-
-            product_card.add_widget(info_layout)
-            product_card.add_widget(actions_layout)
-
-            self.product_list.add_widget(product_card)
+        self._batch_event = Clock.schedule_interval(add_batch, 0)
 
     def adjust_stock(self, product):
         """调整库存"""
-        from kivy.app import App
         app = App.get_running_app()
         inventory_screen = app.root.get_screen("inventory")
         if inventory_screen:
@@ -416,7 +458,6 @@ class ProductsTab(MDFloatLayout, MDTabsBase):
     def edit_product(self, product):
         """编辑商品"""
         # MDSnackbar(MDLabel(text="编辑功能开发中", text_color=(0.2, 0.6, 0.86, 1))).open()
-        from kivy.app import App
         app = App.get_running_app()
         inventory_screen = app.root.get_screen("inventory")
         if inventory_screen:
@@ -424,7 +465,6 @@ class ProductsTab(MDFloatLayout, MDTabsBase):
 
     def delete_product(self, product):
         """删除商品"""
-        from kivy.app import App
         app = App.get_running_app()
         inventory_screen = app.root.get_screen("inventory")
         if inventory_screen:
@@ -482,7 +522,6 @@ class CategoriesTab(MDFloatLayout, MDTabsBase):
 
     def add_category_callback(self, *args):
         """添加分类回调"""
-        from kivy.app import App
         app = App.get_running_app()
         inventory_screen = app.root.get_screen("inventory")
         if inventory_screen:
@@ -550,7 +589,6 @@ class CategoriesTab(MDFloatLayout, MDTabsBase):
 
     def edit_category(self, category):
         """编辑分类"""
-        from kivy.app import App
         app = App.get_running_app()
         inventory_screen = app.root.get_screen("inventory")
         if inventory_screen:
@@ -558,7 +596,6 @@ class CategoriesTab(MDFloatLayout, MDTabsBase):
 
     def delete_category(self, category):
         """删除分类"""
-        from kivy.app import App
         app = App.get_running_app()
         inventory_screen = app.root.get_screen("inventory")
         if inventory_screen:
@@ -569,11 +606,42 @@ class InventoryScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.name = "inventory"
+        self._products_cache = None
+        self._categories_cache = None
+        self._refresh_event = None
+        self._current_tab_text = "统计概览"
         self._build_ui()
-        # self.category_menu = None
-        # self.stats_tab = None
-        # self.products_tab = None
-        # self.categories_tab = None
+
+    def _setup_dialog_keyboard_adaptive(self, dialog, content_cls, scroll_view, text_inputs, original_height):
+        """设置Dialog键盘自适应：键盘弹出时限制content高度，TextInput聚焦时自动滚动到可见区域"""
+        # 为每个TextInput绑定focus事件，获得焦点时自动滚动到可见区域
+        for ti in text_inputs:
+            def _make_on_focus(widget):
+                def _on_focus(inst, value):
+                    if value:
+                        Clock.schedule_once(lambda dt, w=widget: scroll_view.scroll_to(w), 0.15)
+                return _on_focus
+            ti.bind(focus=_make_on_focus(ti))
+
+        # 键盘高度变化时动态调整content高度
+        def _on_kb_height(win, h):
+            if h > 0:
+                # 键盘弹出：预留标题(56dp) + 按钮(52dp) + 安全边距(32dp)
+                available = Window.height - dp(140)
+                content_cls.height = max(dp(200), min(original_height, available))
+            else:
+                content_cls.height = original_height
+
+        def _on_dismiss(*args):
+            Window.unbind(keyboard_height=_on_kb_height)
+            content_cls.height = original_height
+
+        Window.bind(keyboard_height=_on_kb_height)
+        dialog.bind(on_dismiss=_on_dismiss)
+
+        # 若打开Dialog时键盘已弹出，立即调整
+        if Window.keyboard_height > 0:
+            _on_kb_height(Window, Window.keyboard_height)
 
     def _build_ui(self):
         # 主布局
@@ -605,6 +673,9 @@ class InventoryScreen(Screen):
         self.tabs.add_widget(self.products_tab)
         self.tabs.add_widget(self.categories_tab)
 
+        # 绑定标签页切换事件
+        self.tabs.bind(on_tab_switch=self.on_tab_switch)
+
         main_layout.add_widget(self.toolbar)
         main_layout.add_widget(self.tabs)
 
@@ -613,36 +684,75 @@ class InventoryScreen(Screen):
     def on_enter(self):
         """进入页面时加载数据"""
         self.products_tab.category_filter_btn.text = "选择分类"  # 默认显示
-        self.refresh_inventory()
+        # 清除缓存，因为从其他页面返回时数据可能已经变化
+        self._products_cache = None
+        self._categories_cache = None
+        # 取消之前的延迟刷新
+        if self._refresh_event:
+            self._refresh_event.cancel()
+        # 延迟一帧刷新当前标签页，让页面框架先渲染
+        self._refresh_event = Clock.schedule_once(
+            lambda dt: self.refresh_inventory(tab_only=self._current_tab_text), 0
+        )
 
-    def refresh_inventory(self):
-        """刷新库存数据"""
-        from kivy.app import App
+    def on_tab_switch(self, instance_tabs, instance_tab, instance_tab_label, tab_text):
+        """标签页切换时按需刷新数据"""
+        self._current_tab_text = tab_text
+        # 如果缓存为空（首次进入该标签页或数据已清除），需要加载数据
+        if self._products_cache is None or self._categories_cache is None:
+            self.refresh_inventory(tab_only=tab_text)
+        else:
+            # 使用缓存数据直接刷新当前标签页 UI
+            if tab_text == "统计概览" and self.stats_tab:
+                self.stats_tab.update_stats(self._products_cache)
+            elif tab_text == "商品管理" and self.products_tab:
+                self.products_tab.load_products(self._products_cache)
+            elif tab_text == "分类管理" and self.categories_tab:
+                self.categories_tab.load_categories(
+                    self._categories_cache, self._products_cache or []
+                )
+
+    def refresh_inventory(self, tab_only=None, clear_cache=True):
+        """Refresh inventory data.
+        :param tab_only: only refresh specified tab, None means refresh all
+        :param clear_cache: whether to clear cache and re-read from JSON
+        """
         app = App.get_running_app()
 
-        # 获取数据
-        products = app.inventory_manager.get_all_products()
-        categories = app.inventory_manager.get_categories()
+        if clear_cache:
+            self._products_cache = None
+            self._categories_cache = None
+
+        # Read data from JSON only once, then cache
+        if self._products_cache is None:
+            self._products_cache = app.inventory_manager.get_all_products()
+        if self._categories_cache is None:
+            self._categories_cache = app.inventory_manager.get_categories()
+
+        products = self._products_cache
+        categories = self._categories_cache
 
         # 更新统计标签页
-        if self.stats_tab:
+        if (tab_only is None or tab_only == "统计概览") and self.stats_tab:
             self.stats_tab.update_stats(products)
 
         # 更新商品管理标签页
-        if self.products_tab:
+        if (tab_only is None or tab_only == "商品管理") and self.products_tab:
             self.products_tab.load_products(products)
 
         # 更新分类管理标签页
-        if self.categories_tab:
+        if (tab_only is None or tab_only == "分类管理") and self.categories_tab:
             self.categories_tab.load_categories(categories, products)
 
         # 设置分类菜单
-        self.setup_category_menu()
-        MDSnackbar(MDLabel(text="库存数据已刷新", text_color=(0.2, 0.8, 0.2, 1))).open()
+        if tab_only is None or tab_only == "商品管理":
+            self.setup_category_menu()
+
+        if tab_only is None:
+            MDSnackbar(MDLabel(text="库存数据已刷新", theme_text_color="Custom", text_color=(0.2, 0.8, 0.2, 1))).open()
 
     def setup_category_menu(self):
         """设置分类菜单"""
-        from kivy.app import App
         app = App.get_running_app()
 
         categories = app.inventory_manager.get_categories()
@@ -676,7 +786,6 @@ class InventoryScreen(Screen):
             self.products_tab.category_filter_btn.text = category_name
 
         # 重新加载商品
-        from kivy.app import App
         app = App.get_running_app()
         products = app.inventory_manager.get_all_products()
 
@@ -690,6 +799,8 @@ class InventoryScreen(Screen):
         """显示添加对话框（选择添加商品还是分类）"""
         dialog = MDDialog(
             title="添加内容",
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             text="请选择要添加的内容类型：",
             buttons=[
                 MDFlatButton(
@@ -724,13 +835,13 @@ class InventoryScreen(Screen):
         dialog = MDDialog(
             title="添加商品",
             type="custom",
-            size_hint_x=None,
-            width=dp(360),
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             content_cls=MDBoxLayout(
                 orientation='vertical',
                 spacing=dp(0),
                 size_hint_y=None,
-                height=dp(500)
+                height=dp(580)
             ),
             buttons=[
                 MDFlatButton(
@@ -785,7 +896,7 @@ class InventoryScreen(Screen):
 
         # 价格
         self.product_input['price'] = MDTextField(
-            hint_text="价格",
+            hint_text="成本价（入库价）",
             mode="rectangle",
             input_filter="float"
         )
@@ -793,7 +904,7 @@ class InventoryScreen(Screen):
         self.product_input['price'].font_name = CHINESE_FONT_NAME
 
         self.product_input['suggest'] = MDTextField(
-            hint_text="建议零售价格",
+            hint_text="零售价（出库价）",
             mode="rectangle",
             input_filter="float"
         )
@@ -808,6 +919,52 @@ class InventoryScreen(Screen):
         # )
         # price_suggest_layout.add_widget(self.product_input['price'])
         # price_suggest_layout.add_widget(self.product_input['suggest'])
+
+        # 图片选择卡片
+        self.product_input['image_source'] = None
+        self.product_input['image_card'] = MDCard(
+            orientation='horizontal',
+            size_hint=(1, None),
+            height=dp(80),
+            padding=dp(10),
+            spacing=dp(10),
+            elevation=dp(2),
+            radius=[dp(10)],
+            ripple_behavior=True
+        )
+        self.product_input['image_card'].bind(
+            on_release=lambda x: self.show_image_picker_dialog()
+        )
+
+        self.product_input['image_preview'] = Image(
+            size_hint=(None, None),
+            size=(dp(60), dp(60)),
+            allow_stretch=True,
+            keep_ratio=True,
+            source=""
+        )
+        self.product_input['image_status'] = MDLabel(
+            text="点击选择商品图片",
+            theme_text_color="Hint",
+            font_style="Body2",
+            size_hint=(1, 1)
+        )
+        self.product_input['image_clear'] = MDIconButton(
+            icon="close-circle",
+            theme_text_color="Error",
+            size_hint=(None, None),
+            size=(dp(40), dp(40)),
+            opacity=0,
+            disabled=True
+        )
+        def _on_clear_image(btn):
+            self._clear_product_image()
+            return True
+        self.product_input['image_clear'].bind(on_release=_on_clear_image)
+
+        self.product_input['image_card'].add_widget(self.product_input['image_preview'])
+        self.product_input['image_card'].add_widget(self.product_input['image_status'])
+        self.product_input['image_card'].add_widget(self.product_input['image_clear'])
 
         # 选择分类卡片
         self.product_input['category'] = MDCard(
@@ -853,6 +1010,7 @@ class InventoryScreen(Screen):
         featured_layout.add_widget(self.product_input['featured'])
 
         # 添加到对话框
+        recent_list.add_widget(self.product_input['image_card'])
         recent_list.add_widget(self.product_input['category'])
         recent_list.add_widget(self.product_input['name'])
         recent_list.add_widget(self.product_input['desc'])
@@ -866,11 +1024,22 @@ class InventoryScreen(Screen):
         scroll_view.add_widget(recent_list)
 
         dialog.content_cls.add_widget(scroll_view)
+
+        # 绑定键盘自适应：限制高度 + 聚焦自动滚动
+        self._setup_dialog_keyboard_adaptive(
+            dialog, dialog.content_cls, scroll_view,
+            [
+                self.product_input['name'], self.product_input['desc'],
+                self.product_input['unit'], self.product_input['stock'],
+                self.product_input['price'], self.product_input['suggest']
+            ],
+            dp(580)
+        )
+
         dialog.open()
 
     def open_category_menu(self, *args):
         # 分类选择按钮
-        from kivy.app import App
         app = App.get_running_app()
         categories = app.inventory_manager.get_categories()
 
@@ -928,7 +1097,7 @@ class InventoryScreen(Screen):
             errors.append("分类")
 
         if errors:
-            MDSnackbar(MDLabel(text=f"请填写: {', '.join(errors)}", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text=f"请填写: {', '.join(errors)}", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
             return
 
         try:
@@ -937,41 +1106,22 @@ class InventoryScreen(Screen):
             stock_val = int(stock)
 
             if price_val <= 0:
-                raise ValueError("价格必须大于0")
+                raise ValueError("成本价必须大于0")
             if suggest_val < price_val:
-                raise ValueError("建议零售价过低")
+                raise ValueError("零售价不能低于成本价")
             if stock_val < 0:
                 raise ValueError("库存不能为负数")
+            # 如果零售价等于成本价，自动调整成本价为零售价的90%
+            if suggest_val == price_val:
+                price_val = round(suggest_val * 0.9, 2)
         except ValueError as e:
-            MDSnackbar(MDLabel(text=f"输入错误: {str(e)}", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text=f"输入错误: {str(e)}", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
             return
-
-        # from kivy.app import App
-        # app = App.get_running_app()
-        #
-        # # 检查分类是否存在
-        # categories = app.inventory_manager.get_categories()
-        # category_exists = any(cat.name == category_name for cat in categories)
-        #
-        # if not category_exists:
-        #     MDSnackbar(MDLabel(text="请先创建该分类", text_color=(0.9, 0.2, 0.2, 1))).open()
-        #     return
-
-        # # 根据分类名称找到对应的枚举值
-        # category_enum = None
-        # for cat in ProductCategory:
-        #     if cat.value == category_name:
-        #         category_enum = cat
-        #         break
-        #
-        # if not category_enum:
-        #     # 如果没有找到对应的枚举，使用默认的电子产品分类
-        #     category_enum = ProductCategory.HOME
 
         product_data = {
             'name': name,
             'price': price_val,
-            'suggest': suggest,
+            'suggest': suggest_val,
             'stock': stock_val,
             'unit': unit,
             'category': category_name,
@@ -981,9 +1131,23 @@ class InventoryScreen(Screen):
             'specifications': {}
         }
 
-        from kivy.app import App
         app = App.get_running_app()
         new_product = app.inventory_manager.add_product(product_data)
+
+        # 保存商品图片
+        image_source = self.product_input.get('image_source')
+        if image_source:
+            try:
+                image_path = self._save_product_image(
+                    image_source, category_name, new_product.id
+                )
+                new_product.images = [image_path]
+                app.inventory_manager.update_product_info(new_product)
+            except Exception as e:
+                Logger.warning(f"保存商品图片失败: {e}")
+                MDSnackbar(
+                    MDLabel(text=f"图片保存失败: {e}", text_color=(0.9, 0.2, 0.2, 1))
+                ).open()
 
         dialog.dismiss()
 
@@ -993,10 +1157,221 @@ class InventoryScreen(Screen):
             MDLabel(text=f"商品 '{name}' 添加成功", theme_text_color="Custom", text_color=(0.2, 0.8, 0.2, 1))
         ).open()
 
+    # ========== 图片选择相关方法 ==========
+
+    def show_image_picker_dialog(self):
+        """显示图片来源选择对话框"""
+        dialog = MDDialog(
+            title="选择图片来源",
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
+            buttons=[
+                MDFlatButton(
+                    text="取消",
+                    on_release=lambda x: dialog.dismiss()
+                ),
+                MDRaisedButton(
+                    text="照片库",
+                    on_release=lambda x: self._pick_from_gallery(dialog)
+                ),
+                MDRaisedButton(
+                    text="相机",
+                    md_bg_color=(0.6, 0.4, 0.6, 1),
+                    on_release=lambda x: self._take_photo(dialog)
+                ),
+            ]
+        )
+        dialog.ids.title.font_name = CHINESE_FONT_NAME
+        dialog.open()
+
+    def _ensure_permission(self, permission_name, on_granted):
+        """确保 Android 运行时权限已授予，未授予则弹窗请求"""
+        if platform != 'android':
+            on_granted()
+            return
+        try:
+            from android.permissions import request_permissions, Permission, check_permission
+            perm = getattr(Permission, permission_name)
+            if check_permission(perm):
+                on_granted()
+                return
+
+            def callback(permissions, grants):
+                if grants and all(grants):
+                    on_granted()
+                else:
+                    MDSnackbar(
+                        MDLabel(text=f"需要{permission_name}权限才能继续", text_color=(0.9, 0.2, 0.2, 1))
+                    ).open()
+
+            request_permissions([perm], callback)
+        except Exception as e:
+            Logger.error(f"请求权限失败: {e}")
+            on_granted()
+
+    def _pick_from_gallery(self, picker_dialog):
+        """从照片库选择图片"""
+        picker_dialog.dismiss()
+
+        def do_pick():
+            try:
+                from plyer import filechooser
+                filechooser.open_file(
+                    on_selection=self._on_gallery_selection,
+                    filters=[["Image", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp", "*.JPEG"]],
+                    multiple=False
+                )
+            except Exception as e:
+                Logger.error(f"打开文件选择器失败: {e}")
+                MDSnackbar(
+                    MDLabel(text="无法打开照片库", text_color=(0.9, 0.2, 0.2, 1))
+                ).open()
+
+        self._ensure_permission('READ_EXTERNAL_STORAGE', do_pick)
+
+    def _take_photo(self, picker_dialog):
+        """调用相机拍照"""
+        picker_dialog.dismiss()
+
+        def do_take():
+            try:
+                from plyer import camera
+                app = App.get_running_app()
+                temp_file = os.path.join(app.user_data_dir, f"camera_{uuid.uuid4().hex[:8]}.jpg")
+                camera.take_picture(temp_file, self._on_camera_complete)
+            except Exception as e:
+                Logger.error(f"调用相机失败: {e}")
+                MDSnackbar(
+                    MDLabel(text="无法调用相机", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))
+                ).open()
+
+        self._ensure_permission('CAMERA', do_take)
+
+    def _on_gallery_selection(self, selection):
+        """照片库选择回调"""
+        if selection:
+            self._set_product_image(selection[0])
+
+    def _on_camera_complete(self, path):
+        """相机拍照完成回调"""
+        if path and os.path.exists(path):
+            self._set_product_image(path)
+        elif path:
+            # 某些设备返回的路径可能需要额外处理
+            Logger.warning(f"相机返回路径不存在: {path}")
+            MDSnackbar(
+                MDLabel(text="拍照失败，请重试", text_color=(0.9, 0.2, 0.2, 1))
+            ).open()
+
+    def _set_product_image(self, source_path):
+        """设置商品预览图片"""
+        self.product_input['image_source'] = source_path
+        self.product_input['image_preview'].source = source_path
+        self.product_input['image_status'].text = os.path.basename(source_path)
+        self.product_input['image_status'].theme_text_color = "Primary"
+        self.product_input['image_clear'].opacity = 1
+        self.product_input['image_clear'].disabled = False
+
+    def _clear_product_image(self):
+        """清除已选图片"""
+        self.product_input['image_source'] = None
+        self.product_input['image_preview'].source = ""
+        self.product_input['image_status'].text = "点击选择商品图片"
+        self.product_input['image_status'].theme_text_color = "Hint"
+        self.product_input['image_clear'].opacity = 0
+        self.product_input['image_clear'].disabled = True
+
+    def _get_image_base_dir(self):
+        """获取图片存储根目录"""
+        if platform == 'android':
+            app = App.get_running_app()
+            return os.path.join(app.user_data_dir, 'screens', 'assets', 'image')
+        else:
+            return os.path.abspath(os.path.join(os.path.dirname(__file__), 'assets', 'image'))
+
+    def _get_english_category_name(self, category_name):
+        """将中文分类名映射为英文目录名。如果在 ProductCategory 枚举中有定义，
+        使用枚举名的小写；否则生成 8 字符 UUID。"""
+        for cat in ProductCategory:
+            if cat.value == category_name:
+                return cat.name.lower()
+        return f"cat_{uuid.uuid4().hex[:8]}"
+
+    def _save_product_image(self, source_path, category_name, product_id):
+        """保存商品图片到分类目录"""
+        base_dir = self._get_image_base_dir()
+
+        # 获取英文分类目录名，避免中文路径导致图片无法显示
+        english_category = self._get_english_category_name(category_name)
+        category_dir = os.path.join(base_dir, english_category)
+        Logger.info(f"创建图片目录: {category_dir}")
+        try:
+            os.makedirs(category_dir, exist_ok=True)
+            Logger.info("图片目录已就绪")
+        except Exception as e:
+            Logger.error(f"创建图片目录失败: {e}")
+            raise
+
+        ext = os.path.splitext(source_path)[1].lower()
+        if not ext or ext not in ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp']:
+            ext = '.jpg'
+
+        filename = f"{product_id}{ext}"
+        dest_path = os.path.join(category_dir, filename)
+        Logger.info(f"复制图片: source={source_path}, dest={dest_path}")
+
+        self._copy_file_smart(source_path, dest_path)
+        Logger.info("图片复制成功")
+
+        return f"./screens/assets/image/{english_category}/{filename}"
+
+    def _copy_file_smart(self, source, dest):
+        """智能复制文件，支持 Android content URI 和 file URI"""
+        if isinstance(source, str):
+            if source.startswith('content://'):
+                if platform != 'android':
+                    raise ValueError("content URI 只在 Android 上支持")
+                self._copy_android_uri(source, dest)
+                return
+            if source.startswith('file://'):
+                source = source[7:]
+        shutil.copy2(source, dest)
+
+    def _copy_android_uri(self, uri_str, dest_path):
+        """将 Android content URI 复制到本地文件"""
+        try:
+            from jnius import autoclass
+
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            activity = PythonActivity.mActivity
+            Uri = autoclass('android.net.Uri')
+            FileOutputStream = autoclass('java.io.FileOutputStream')
+
+            uri = Uri.parse(uri_str)
+            input_stream = activity.getContentResolver().openInputStream(uri)
+            output_stream = FileOutputStream(dest_path)
+
+            # 使用 Java byte[] 直接读写，避免 Python bytes() 转换问题
+            byte_array = autoclass('[B')(4096)
+
+            while True:
+                length = input_stream.read(byte_array)
+                if length == -1:
+                    break
+                output_stream.write(byte_array, 0, length)
+
+            input_stream.close()
+            output_stream.close()
+        except Exception as e:
+            Logger.error(f"复制 Android URI 失败: {e}")
+            raise
+
     def adjust_stock(self, product):
         """调整库存"""
         dialog = MDDialog(
             title="调整库存",
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             type="custom",
             content_cls=MDBoxLayout(
                 orientation='vertical',
@@ -1085,10 +1460,9 @@ class InventoryScreen(Screen):
         try:
             input_val = int(self.stock_adjust_input.text)
         except ValueError:
-            MDSnackbar(MDLabel(text="请输入有效的数字", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="请输入有效的数字", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
             return
 
-        from kivy.app import App
         app = App.get_running_app()
 
         new_stock = product.stock
@@ -1101,7 +1475,7 @@ class InventoryScreen(Screen):
             new_stock = product.stock - input_val
 
         if new_stock < 0:
-            MDSnackbar(MDLabel(text="库存不能为负数", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="库存不能为负数", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
             return
 
         if app.inventory_manager.update_product_stock(product.id, new_stock):
@@ -1109,16 +1483,16 @@ class InventoryScreen(Screen):
 
             # 刷新数据
             self.refresh_inventory()
-            MDSnackbar(MDLabel(text="库存更新成功", text_color=(0.2, 0.8, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="库存更新成功", theme_text_color="Custom", text_color=(0.2, 0.8, 0.2, 1))).open()
         else:
-            MDSnackbar(MDLabel(text="库存更新失败", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="库存更新失败", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
 
     def show_ecit_product_info_dialog(self, product):
         dialog = MDDialog(
             title="编辑商品信息",
             type="custom",
-            size_hint_x=None,
-            width=dp(360),
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             content_cls=MDBoxLayout(
                 orientation='vertical',
                 spacing=dp(15),
@@ -1166,12 +1540,12 @@ class InventoryScreen(Screen):
         self.product_edit_info['unit'].font_name = CHINESE_FONT_NAME
 
         # 价格
-        self.product_edit_info['price'] = MDTextField(hint_text="价格", text=str(product.price), mode="rectangle",
+        self.product_edit_info['price'] = MDTextField(hint_text="成本价（入库价）", text=str(product.price), mode="rectangle",
                                                       input_filter="float")
         self.product_edit_info['price'].font_name_hint_text = CHINESE_FONT_NAME
         self.product_edit_info['price'].font_name = CHINESE_FONT_NAME
 
-        self.product_edit_info['suggest'] = MDTextField(hint_text="建议零售价格", text=str(product.suggest),
+        self.product_edit_info['suggest'] = MDTextField(hint_text="零售价（出库价）", text=str(product.suggest),
                                                         mode="rectangle", input_filter="float")
         self.product_edit_info['suggest'].font_name_hint_text = CHINESE_FONT_NAME
         self.product_edit_info['suggest'].font_name = CHINESE_FONT_NAME
@@ -1185,6 +1559,18 @@ class InventoryScreen(Screen):
         scroll_view.add_widget(mdtext_list)
 
         dialog.content_cls.add_widget(scroll_view)
+
+        # 绑定键盘自适应：限制高度 + 聚焦自动滚动
+        self._setup_dialog_keyboard_adaptive(
+            dialog, dialog.content_cls, scroll_view,
+            [
+                self.product_edit_info['name'], self.product_edit_info['desc'],
+                self.product_edit_info['spec'], self.product_edit_info['unit'],
+                self.product_edit_info['price'], self.product_edit_info['suggest']
+            ],
+            dp(500)
+        )
+
         dialog.open()
 
     def save_edit_product_info(self, dialog, product):
@@ -1200,12 +1586,15 @@ class InventoryScreen(Screen):
             suggest_val = float(product.suggest)
 
             if price_val <= 0:
-                raise ValueError("价格必须大于0")
+                raise ValueError("成本价必须大于0")
             if suggest_val < price_val:
-                raise ValueError("建议零售价过低")
+                raise ValueError("零售价不能低于成本价")
+            # 如果零售价等于成本价，自动调整成本价为零售价的90%
+            if suggest_val == price_val:
+                price_val = round(suggest_val * 0.9, 2)
 
         except ValueError as e:
-            MDSnackbar(MDLabel(text=f"输入错误: {str(e)}", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text=f"输入错误: {str(e)}", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
             return
 
         product.price = price_val
@@ -1224,7 +1613,6 @@ class InventoryScreen(Screen):
                 else:
                     product.specifications[tmp[0]] = ":".join(tmp[1:])
 
-        from kivy.app import App
         app = App.get_running_app()
 
         if app.inventory_manager.update_product_info(product):
@@ -1232,14 +1620,16 @@ class InventoryScreen(Screen):
 
             # 刷新数据
             self.refresh_inventory()
-            MDSnackbar(MDLabel(text="库存更新成功", text_color=(0.2, 0.8, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="库存更新成功", theme_text_color="Custom", text_color=(0.2, 0.8, 0.2, 1))).open()
         else:
-            MDSnackbar(MDLabel(text="库存更新失败", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="库存更新失败", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
 
     def show_add_category_dialog(self, *args):
         """显示添加分类对话框"""
         dialog = MDDialog(
             title="添加分类",
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             type="custom",
             content_cls=MDBoxLayout(
                 orientation='vertical',
@@ -1297,16 +1687,15 @@ class InventoryScreen(Screen):
         icon = self.category_icon_input.text.strip()
 
         if not name:
-            MDSnackbar(MDLabel(text="请输入分类名称", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="请输入分类名称", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
             return
 
-        from kivy.app import App
         app = App.get_running_app()
 
         # 检查分类是否已存在
         categories = app.inventory_manager.get_categories()
         if any(cat.name == name for cat in categories):
-            MDSnackbar(MDLabel(text="分类已存在", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="分类已存在", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
             return
 
         new_category = app.inventory_manager.add_category(name, icon, description)
@@ -1315,12 +1704,14 @@ class InventoryScreen(Screen):
 
         # 刷新数据
         self.refresh_inventory()
-        MDSnackbar(MDLabel(text=f"分类 '{name}' 添加成功", text_color=(0.2, 0.8, 0.2, 1))).open()
+        MDSnackbar(MDLabel(text=f"分类 '{name}' 添加成功", theme_text_color="Custom", text_color=(0.2, 0.8, 0.2, 1))).open()
 
     def edit_category(self, category):
         """编辑分类"""
         dialog = MDDialog(
             title="编辑分类",
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             type="custom",
             content_cls=MDBoxLayout(
                 orientation='vertical',
@@ -1381,12 +1772,14 @@ class InventoryScreen(Screen):
 
         dialog.dismiss()
 
-        MDSnackbar(MDLabel(text="编辑功能开发中", text_color=(0.2, 0.6, 0.86, 1))).open()
+        MDSnackbar(MDLabel(text="编辑功能开发中", theme_text_color="Custom", text_color=(0.2, 0.6, 0.86, 1))).open()
 
     def delete_product(self, product):
         """删除商品"""
         dialog = MDDialog(
             title="删除商品",
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             text=f"确定要删除商品 '{product.name}' 吗？\n此操作不可撤销。",
             buttons=[
                 MDFlatButton(
@@ -1405,7 +1798,6 @@ class InventoryScreen(Screen):
 
     def confirm_delete_product(self, dialog, product):
         """确认删除商品"""
-        from kivy.app import App
         app = App.get_running_app()
 
         if app.inventory_manager.delete_product(product.id):
@@ -1413,14 +1805,16 @@ class InventoryScreen(Screen):
 
             # 刷新数据
             self.refresh_inventory()
-            MDSnackbar(MDLabel(text="商品删除成功", text_color=(0.2, 0.8, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="商品删除成功", theme_text_color="Custom", text_color=(0.2, 0.8, 0.2, 1))).open()
         else:
-            MDSnackbar(MDLabel(text="商品删除失败", text_color=(0.9, 0.2, 0.2, 1))).open()
+            MDSnackbar(MDLabel(text="商品删除失败", theme_text_color="Custom", text_color=(0.9, 0.2, 0.2, 1))).open()
 
     def delete_category(self, category):
         """删除分类"""
         dialog = MDDialog(
             title="删除分类",
+            size_hint_x=0.9,
+            background_color=(0, 0, 0, 0),
             text=f"确定要删除分类 '{category.name}' 吗？\n",
             buttons=[
                 MDFlatButton(
@@ -1445,7 +1839,6 @@ class InventoryScreen(Screen):
         dialog.dismiss()
         # MDSnackbar(MDLabel(text="删除功能开发中", text_color=(0.2, 0.6, 0.86, 1))).open()
 
-        from kivy.app import App
         app = App.get_running_app()
 
         app.inventory_manager.delete_category(category.name)
@@ -1453,10 +1846,9 @@ class InventoryScreen(Screen):
 
         # 刷新数据
         self.refresh_inventory()
-        MDSnackbar(MDLabel(text=f"分类 '{category.name}' 删除成功", text_color=(0.2, 0.8, 0.2, 1)))
+        MDSnackbar(MDLabel(text=f"分类 '{category.name}' 删除成功", theme_text_color="Custom", text_color=(0.2, 0.8, 0.2, 1)))
 
     def go_back(self):
         """返回主页"""
-        from kivy.app import App
         app = App.get_running_app()
         app.show_home()
