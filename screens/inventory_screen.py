@@ -23,6 +23,7 @@ from kivy.utils import platform
 from kivy.logger import Logger
 from kivy.clock import Clock
 from kivy.app import App
+from kivy.core.window import Window
 import json
 import os
 import shutil
@@ -611,6 +612,37 @@ class InventoryScreen(Screen):
         self._current_tab_text = "统计概览"
         self._build_ui()
 
+    def _setup_dialog_keyboard_adaptive(self, dialog, content_cls, scroll_view, text_inputs, original_height):
+        """设置Dialog键盘自适应：键盘弹出时限制content高度，TextInput聚焦时自动滚动到可见区域"""
+        # 为每个TextInput绑定focus事件，获得焦点时自动滚动到可见区域
+        for ti in text_inputs:
+            def _make_on_focus(widget):
+                def _on_focus(inst, value):
+                    if value:
+                        Clock.schedule_once(lambda dt, w=widget: scroll_view.scroll_to(w), 0.15)
+                return _on_focus
+            ti.bind(focus=_make_on_focus(ti))
+
+        # 键盘高度变化时动态调整content高度
+        def _on_kb_height(win, h):
+            if h > 0:
+                # 键盘弹出：预留标题(56dp) + 按钮(52dp) + 安全边距(32dp)
+                available = Window.height - dp(140)
+                content_cls.height = max(dp(200), min(original_height, available))
+            else:
+                content_cls.height = original_height
+
+        def _on_dismiss(*args):
+            Window.unbind(keyboard_height=_on_kb_height)
+            content_cls.height = original_height
+
+        Window.bind(keyboard_height=_on_kb_height)
+        dialog.bind(on_dismiss=_on_dismiss)
+
+        # 若打开Dialog时键盘已弹出，立即调整
+        if Window.keyboard_height > 0:
+            _on_kb_height(Window, Window.keyboard_height)
+
     def _build_ui(self):
         # 主布局
         main_layout = MDBoxLayout(orientation='vertical')
@@ -992,6 +1024,18 @@ class InventoryScreen(Screen):
         scroll_view.add_widget(recent_list)
 
         dialog.content_cls.add_widget(scroll_view)
+
+        # 绑定键盘自适应：限制高度 + 聚焦自动滚动
+        self._setup_dialog_keyboard_adaptive(
+            dialog, dialog.content_cls, scroll_view,
+            [
+                self.product_input['name'], self.product_input['desc'],
+                self.product_input['unit'], self.product_input['stock'],
+                self.product_input['price'], self.product_input['suggest']
+            ],
+            dp(580)
+        )
+
         dialog.open()
 
     def open_category_menu(self, *args):
@@ -1515,6 +1559,18 @@ class InventoryScreen(Screen):
         scroll_view.add_widget(mdtext_list)
 
         dialog.content_cls.add_widget(scroll_view)
+
+        # 绑定键盘自适应：限制高度 + 聚焦自动滚动
+        self._setup_dialog_keyboard_adaptive(
+            dialog, dialog.content_cls, scroll_view,
+            [
+                self.product_edit_info['name'], self.product_edit_info['desc'],
+                self.product_edit_info['spec'], self.product_edit_info['unit'],
+                self.product_edit_info['price'], self.product_edit_info['suggest']
+            ],
+            dp(500)
+        )
+
         dialog.open()
 
     def save_edit_product_info(self, dialog, product):

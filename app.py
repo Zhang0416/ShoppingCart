@@ -28,9 +28,6 @@ from screens.profile_screen import ProfileScreen
 from screens.orders_screen import OrdersScreen
 from screens.inventory_screen import InventoryScreen
 
-from kivy.config import Config
-Config.set('input', 'keyboard_mode', 'system')
-
 import os
 from kivy.resources import resource_add_path
 
@@ -99,6 +96,18 @@ class ShoppingCartApp(MDApp):
             Window.minimum_height = 800
             Window.maximum_width = 500
             Window.maximum_height = 1000
+
+        # Android软键盘适配：输入框自动滚动到键盘上方，避免被遮挡
+        if platform == 'android':
+            Window.softinput_mode = 'below_target'
+            try:
+                from jnius import autoclass
+                PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                LayoutParams = autoclass('android.view.WindowManager$LayoutParams')
+                activity = PythonActivity.mActivity
+                activity.getWindow().setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            except Exception:
+                pass
 
         # 0. 注册图片资源根目录，确保运行时保存的图片能被找到
         if platform == 'android':

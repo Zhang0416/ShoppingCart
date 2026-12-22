@@ -29,7 +29,7 @@ source.exclude_exts = spec
 #source.exclude_patterns = license,images/*/*.jpg
 
 # (str) Application versioning (method 1)
-version = 1.6.7
+version = 1.6.8
 
 # (str) Application versioning (method 2)
 # version.regex = __version__ = ['"](.*)['"]
@@ -75,6 +75,10 @@ osx.kivy_version = 1.9.1
 
 # (bool) Indicate if the application should be fullscreen or not
 fullscreen = 0
+
+# (str) Window soft input mode, controls how the main window interacts with the soft keyboard
+# Valid values are: adjustResize, adjustPan, adjustNothing, adjustUnspecified
+android.window_softinput_mode = adjustResize
 
 # (string) Presplash background color (for android toolchain)
 # Supported formats are: #RRGGBB #AARRGGBB or one of the following names:
