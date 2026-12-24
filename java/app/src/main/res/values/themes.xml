@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.ShopCart" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand_primary</item>
+        <item name="colorPrimaryVariant">@color/brand_primary_dark</item>
+        <item name="colorSecondary">@color/brand_secondary</item>
+        <item name="colorSecondaryVariant">@color/brand_secondary_dark</item>
+        <item name="android:statusBarColor">@color/brand_primary_dark</item>
+        <item name="materialAlertDialogTheme">@style/Theme.ShopCart.AlertDialog</item>
+        <item name="materialButtonStyle">@style/ShopCart.Button</item>
+    </style>
+
+    <!-- 全局按钮：白色半透明按压水波纹，随手指离开后自动恢复 -->
+    <style name="ShopCart.Button" parent="Widget.Material3.Button">
+        <item name="rippleColor">#4DFFFFFF</item>
+    </style>
+
+    <!-- 库存管理 Tab 标题：加大加粗 -->
+    <style name="ShopCart.TabText" parent="TextAppearance.Design.Tab">
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- 对话框按钮配色：确认浅绿、取消灰、删除浅红 -->
+    <style name="Theme.ShopCart.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="buttonBarPositiveButtonStyle">@style/ShopCart.AlertButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/ShopCart.AlertButton.Negative</item>
+        <item name="buttonBarNeutralButtonStyle">@style/ShopCart.AlertButton.Neutral</item>
+    </style>
+
+    <style name="ShopCart.AlertButton.Positive" parent="Widget.Material3.Button">
+        <item name="backgroundTint">#A5D6A7</item>
+        <item name="android:textColor">#1B5E20</item>
+        <item name="rippleColor">#33000000</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+    </style>
+
+    <style name="ShopCart.AlertButton.Negative" parent="Widget.Material3.Button">
+        <item name="backgroundTint">#E0E0E0</item>
+        <item name="android:textColor">#616161</item>
+        <item name="rippleColor">#33000000</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+    </style>
+
+    <style name="ShopCart.AlertButton.Neutral" parent="Widget.Material3.Button">
+        <item name="backgroundTint">#EF9A9A</item>
+        <item name="android:textColor">#B71C1C</item>
+        <item name="rippleColor">#33000000</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+    </style>
+</resources>

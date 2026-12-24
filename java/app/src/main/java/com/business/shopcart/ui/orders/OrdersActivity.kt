@@ -1,0 +1,427 @@
+package com.business.shopcart.ui.orders
+
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.business.shopcart.App
+import com.business.shopcart.R
+import com.business.shopcart.data.entity.OrderEntity
+import com.business.shopcart.data.entity.OrderItemEntity
+import com.business.shopcart.databinding.ActivityOrdersBinding
+import com.business.shopcart.printer.OrderImageGenerator
+import com.business.shopcart.ui.common.OrderPickDialog
+import com.business.shopcart.util.Ui
+import com.business.shopcart.util.showStyled
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+class OrdersActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityOrdersBinding
+    private val app: App get() = App.get()
+    private val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityOrdersBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        setSupportActionBar(binding.toolbar)
+        binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.toolbar.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.action_refresh -> {
+                    Ui.ok(binding.root, "订单已刷新")
+                    true
+                }
+                else -> false
+            }
+        }
+
+        binding.rowMyOrders.setOnClickListener { showMyOrders() }
+        binding.rowHistoryOrders.setOnClickListener { showHistoryOrders() }
+        binding.rowProfitStats.setOnClickListener { showProfitSelectYear() }
+    }
+
+    // ===== 我的订单 =====
+
+    private fun showMyOrders() {
+        val user = app.currentUser ?: run {
+            Ui.error(binding.root, "请先登录")
+            return
+        }
+        lifecycleScope.launch {
+            val orders = app.orderManager.ordersByUser(user.phone)
+            if (orders.isEmpty()) {
+                MaterialAlertDialogBuilder(this@OrdersActivity)
+                    .setTitle("我的订单")
+                    .setMessage("暂无订单记录")
+                    .setPositiveButton("关闭", null)
+                    .showStyled()
+                return@launch
+            }
+            showOrderListDialog("我的订单", orders.asReversed(), hasDelete = true)
+        }
+    }
+
+    private fun showOrderListDialog(title: String, orders: List<OrderEntity>, hasDelete: Boolean) {
+        OrderPickDialog.show(
+            activity = this,
+            title = title,
+            orders = orders,
+            onPick = { showOrderDetail(it, hasDelete, showCost = false) }
+        )
+    }
+
+    // ===== 历史订单 =====
+
+    private fun showHistoryOrders() {
+        lifecycleScope.launch {
+            val allOrders = app.orderManager.allOrders()
+            if (allOrders.isEmpty()) {
+                MaterialAlertDialogBuilder(this@OrdersActivity)
+                    .setTitle("历史订单")
+                    .setMessage("暂无历史订单记录")
+                    .setPositiveButton("关闭", null)
+                    .showStyled()
+                return@launch
+            }
+            val totalOrders = allOrders.size
+            val totalAmount = allOrders.sumOf { it.total }
+            val completedOrders = allOrders.count { it.status == "delivered" }
+            val stats = "总订单数：$totalOrders\n总金额：¥${"%.1f".format(totalAmount)}\n已完成订单：$completedOrders"
+
+            val recent = allOrders.sortedByDescending { it.createdAt }.take(5)
+            val view = layoutInflater.inflate(R.layout.dialog_history_orders, null)
+            view.findViewById<android.widget.TextView>(R.id.tvOrderStats).text = stats
+            val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvRecentOrders)
+            rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this@OrdersActivity)
+            var dialog: androidx.appcompat.app.AlertDialog? = null
+            rv.adapter = OrderPickDialog.OrderAdapter(recent, false, null, null, null) { order ->
+                dialog?.dismiss()
+                showOrderDetail(order, hasDelete = false, showCost = false, onBack = { showHistoryOrders() })
+            }
+            dialog = MaterialAlertDialogBuilder(this@OrdersActivity)
+                .setTitle("历史订单统计")
+                .setView(view)
+                .setNegativeButton("关闭", null)
+                .setPositiveButton("全部订单") { _, _ -> showAllOrders(allOrders) }
+                .showStyled()
+        }
+    }
+
+    private fun showAllOrders(allOrders: List<OrderEntity>) {
+        OrderPickDialog.show(
+            activity = this,
+            title = "所有订单详情",
+            orders = allOrders.asReversed(),
+            showUser = true,
+            onPick = { showOrderDetail(it, hasDelete = true, showCost = false) },
+            positiveText = "导出数据",
+            onPositive = { Ui.info(this, "订单数据导出功能开发中") }
+        )
+    }
+
+    // ===== 利润统计 =====
+
+    private fun showProfitSelectYear() {
+        val density = resources.displayMetrics.density
+        val picker = android.widget.NumberPicker(this).apply {
+            minValue = 2026
+            maxValue = 2049
+            value = 2026
+            wrapSelectorWheel = false
+        }
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val padH = (24 * density).toInt()
+            setPadding(padH, (8 * density).toInt(), padH, 0)
+            addView(
+                picker,
+                android.widget.LinearLayout.LayoutParams(
+                    (140 * density).toInt(),
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
+            )
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("利润统计")
+            .setView(container)
+            .setNegativeButton("关闭", null)
+            .setPositiveButton("查看详情") { _, _ -> showProfitStats(picker.value.toString()) }
+            .showStyled()
+    }
+
+    private fun calcOrderProfit(order: OrderEntity, items: List<OrderItemEntity>): Double {
+        val cost = items.sumOf { it.price * it.quantity }
+        return order.total - cost
+    }
+
+    private data class MonthStat(var count: Int = 0, var amount: Double = 0.0, var profit: Double = 0.0, val ids: MutableList<String> = mutableListOf())
+
+    private fun showProfitStats(year: String) {
+        lifecycleScope.launch {
+            val allOrders = app.orderManager.allOrders().sortedByDescending { it.createdAt }
+            val monthly = Array(13) { MonthStat() }
+            for (order in allOrders) {
+                if (order.createdAt.take(4) != year) continue
+                val month = order.createdAt.substring(5, 7).toIntOrNull() ?: continue
+                val items = app.orderManager.itemsOf(order.orderId)
+                monthly[month].count += 1
+                monthly[month].amount += order.total
+                monthly[month].profit += calcOrderProfit(order, items)
+                monthly[month].ids.add(order.orderId)
+            }
+            val yearProfit = monthly.sumOf { it.profit }
+            val yearAmount = monthly.sumOf { it.amount }
+            val yearCount = monthly.sumOf { it.count }
+
+            val summary = "年度订单数: $yearCount\n年度销售额: ¥${"%.1f".format(yearAmount)}\n年度总利润: ¥${"%.1f".format(yearProfit)}"
+
+            MaterialAlertDialogBuilder(this@OrdersActivity)
+                .setTitle("${year}年利润统计")
+                .setMessage(summary)
+                .setNegativeButton("关闭", null)
+                .setPositiveButton("订单详情") { _, _ -> showMonthlyOrderStats(year, monthly) }
+                .showStyled()
+        }
+    }
+
+    /** 订单详情：按月的订单数/销售额/利润，卡片形式展示；点卡片看当月订单明细 */
+    private fun showMonthlyOrderStats(year: String, monthly: Array<MonthStat>) {
+        val months = (1..12).filter { monthly[it].count > 0 }
+        val view = layoutInflater.inflate(R.layout.dialog_monthly_stats, null)
+        val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvMonthlyStats)
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        rv.adapter = MonthlyStatAdapter(months, monthly) { m ->
+            showMonthOrderDetail(m, monthly[m].ids, monthly[m].profit)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("${year}年订单详情")
+            .setView(view)
+            .setNegativeButton("关闭", null)
+            .showStyled()
+    }
+
+    private inner class MonthlyStatAdapter(
+        private val months: List<Int>,
+        private val monthly: Array<MonthStat>,
+        private val onClick: (Int) -> Unit
+    ) : androidx.recyclerview.widget.RecyclerView.Adapter<MonthlyStatAdapter.VH>() {
+
+        inner class VH(val b: com.business.shopcart.databinding.ItemMonthStatBinding) :
+            androidx.recyclerview.widget.RecyclerView.ViewHolder(b.root)
+
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int) =
+            VH(com.business.shopcart.databinding.ItemMonthStatBinding.inflate(layoutInflater, parent, false))
+
+        override fun getItemCount() = months.size
+
+        override fun onBindViewHolder(h: VH, position: Int) {
+            val m = months[position]
+            val s = monthly[m]
+            h.b.tvMonth.text = "${m}月"
+            h.b.tvMonthCount.text = "订单数：${s.count}"
+            h.b.tvMonthAmount.text = "销售额：¥${"%.1f".format(s.amount)}"
+            h.b.tvMonthProfit.text = "利润：¥${"%.1f".format(s.profit)}"
+            h.b.root.setOnClickListener { onClick(m) }
+        }
+    }
+
+    private fun showMonthOrderDetail(month: Int, idList: List<String>, monthProfit: Double) {
+        lifecycleScope.launch {
+            val monthOrders = app.orderManager.allOrders().filter { it.orderId in idList }
+            val profitMap = monthOrders.associate { order ->
+                order.orderId to calcOrderProfit(order, app.orderManager.itemsOf(order.orderId))
+            }
+            OrderPickDialog.show(
+                activity = this@OrdersActivity,
+                title = "${month}月订单明细(利润¥${"%.1f".format(monthProfit)})",
+                orders = monthOrders.asReversed(),
+                extra = { order -> "利润：¥${"%.1f".format(profitMap[order.orderId] ?: 0.0)}" },
+                onPick = { showOrderDetail(it, hasDelete = false, showCost = true) }
+            )
+        }
+    }
+
+    // ===== 订单详情 =====
+
+    private fun showOrderDetail(order: OrderEntity, hasDelete: Boolean, showCost: Boolean, onBack: (() -> Unit)? = null) {
+        lifecycleScope.launch {
+            val items = app.orderManager.itemsOf(order.orderId)
+
+            val view = layoutInflater.inflate(R.layout.dialog_import_order_detail, null)
+            view.findViewById<android.widget.TextView>(R.id.tvOrderInfo).text = buildOrderInfoText(order)
+            val table = view.findViewById<android.widget.LinearLayout>(R.id.llItemsTable)
+            if (showCost) {
+                val weights = floatArrayOf(0.28f, 0.12f, 0.35f, 0.25f)
+                table.addView(makeTableRow(listOf("名称", "数量", "成本/零售", "折扣价"), weights, bold = true))
+                for (item in items) {
+                    val retail = item.suggest
+                    val cost = item.price
+                    val dp = item.discountPrice ?: retail
+                    table.addView(makeTableRow(listOf(
+                        "• ${item.productName}", "×${item.quantity}",
+                        "¥${"%.1f".format(cost * item.quantity)}/¥${"%.1f".format(retail * item.quantity)}",
+                        "¥${"%.1f".format(dp * item.quantity)}"
+                    ), weights))
+                }
+            } else {
+                val weights = floatArrayOf(0.35f, 0.15f, 0.25f, 0.25f)
+                table.addView(makeTableRow(listOf("名称", "数量", "零售价", "折扣价"), weights, bold = true))
+                for (item in items) {
+                    val retail = item.suggest
+                    val dp = item.discountPrice ?: retail
+                    table.addView(makeTableRow(listOf(
+                        "• ${item.productName}", "×${item.quantity}",
+                        "¥${"%.1f".format(retail * item.quantity)}",
+                        "¥${"%.1f".format(dp * item.quantity)}"
+                    ), weights))
+                }
+            }
+            view.findViewById<android.widget.TextView>(R.id.tvOrderSummary).text = buildOrderSummaryText(order, items)
+
+            val builder = MaterialAlertDialogBuilder(this@OrdersActivity)
+                .setTitle("订单详情")
+                .setView(view)
+
+            if (showCost) {
+                builder.setPositiveButton("打印") { _, _ -> printOrder(order, items) }
+                builder.setNegativeButton("关闭", null)
+            } else {
+                if (hasDelete) {
+                    builder.setNeutralButton("删除") { _, _ -> confirmDeleteOrder(order) }
+                } else if (onBack != null) {
+                    builder.setNeutralButton("返回") { _, _ -> onBack.invoke() }
+                }
+                builder.setPositiveButton("打印") { _, _ -> printOrder(order, items) }
+                builder.setNegativeButton("保存") { _, _ -> saveOrderImage(order, items) }
+                // AlertDialog 最多三个按钮；关闭由点外部完成
+            }
+            builder.showStyled()
+        }
+    }
+
+    private fun buildOrderInfoText(order: OrderEntity): String {
+        val sb = StringBuilder()
+        val parts = order.address.split("~")
+        val recipient = if (parts.size >= 2) parts.dropLast(1).joinToString("~") else order.address
+        val addr = if (parts.size >= 2) parts.last() else order.address
+        sb.append("收货人: $recipient\n")
+        sb.append("收货地址: $addr\n")
+        sb.append("下单时间: ${order.userName}~${order.createdAt}\n")
+        sb.append("订单号: ${order.orderId.take(20)}~已完成")
+        return sb.toString()
+    }
+
+    private fun buildOrderSummaryText(order: OrderEntity, items: List<OrderItemEntity>): String {
+        val counts = items.sumOf { it.quantity }
+        return "\n----------- 金额汇总 -----------\n" +
+            "商品总数: $counts\n" +
+            "商品小计: ¥${"%.1f".format(order.subtotal)}\n" +
+            "优惠金额: ¥${"%.1f".format(order.discount)}\n" +
+            "应付总额: ¥${"%.1f".format(order.total)}"
+    }
+
+    /** 与结算页商品详情一致的四列表格行：名称列左对齐可换行，其余列水平垂直居中 */
+    private fun makeTableRow(cols: List<String>, weights: FloatArray, bold: Boolean = false): android.widget.LinearLayout {
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        for (i in cols.indices) {
+            val tv = android.widget.TextView(this).apply {
+                text = cols[i]
+                textSize = 11f
+                layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, weights[i])
+                gravity = if (i == 0) (android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START) else android.view.Gravity.CENTER
+                if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(2, 4, 2, 4)
+            }
+            row.addView(tv)
+        }
+        return row
+    }
+
+    private fun confirmDeleteOrder(order: OrderEntity) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("确认删除")
+            .setMessage("订单号：${order.orderId.take(20)}\n收货人信息：${order.address}\n金额：¥${"%.1f".format(order.total)} | 时间：${order.createdAt.take(16)}")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("确认") { _, _ ->
+                lifecycleScope.launch {
+                    app.orderManager.deleteOrder(order.orderId)
+                    Ui.ok(binding.root, "订单已删除")
+                }
+            }
+            .showStyled()
+    }
+
+    // ===== 打印 / 保存长图 =====
+
+    private fun printOrder(order: OrderEntity, items: List<OrderItemEntity>) {
+        val mgr = app.printerManager
+        if (!mgr.isConnected()) {
+            Ui.error(binding.root, "没有可用的蓝牙打印机，请先在个人中心连接打印机")
+            return
+        }
+        val (success, error) = mgr.printOrder(order, items)
+        if (success) {
+            Ui.ok(binding.root, "订单已发送到打印机")
+        } else {
+            Ui.error(binding.root, "打印失败: $error")
+        }
+    }
+
+    private fun saveOrderImage(order: OrderEntity, items: List<OrderItemEntity>) {
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+                val filename = "order_${order.orderId.take(8)}_$timestamp.png"
+                val bitmap = OrderImageGenerator.generate(order, items)
+                val path = saveBitmapToGallery(bitmap, filename)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    Ui.ok(binding.root, "已保存到相册/ShopCart/$filename")
+                }
+            } catch (e: Exception) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    Ui.error(binding.root, "保存失败: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun saveBitmapToGallery(bitmap: Bitmap, filename: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/ShopCart")
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("无法创建媒体文件")
+            contentResolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                ?: throw IllegalStateException("无法写入媒体文件")
+            return uri.toString()
+        } else {
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "ShopCart")
+            if (!dir.exists()) dir.mkdirs()
+            val file = File(dir, filename)
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf("image/png"), null)
+            return file.absolutePath
+        }
+    }
+}
