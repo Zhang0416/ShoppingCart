@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.business.shopcart.R
+import com.business.shopcart.data.OrderManager
 import com.business.shopcart.data.entity.OrderEntity
 import com.business.shopcart.util.Ui
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -32,6 +33,7 @@ object OrderPickDialog {
         negativeText: String = "关闭",
         positiveText: String? = null,
         onPositive: (() -> Unit)? = null,
+        onLongPress: ((OrderEntity) -> Unit)? = null,
         onPick: (OrderEntity) -> Unit
     ) {
         val builder = MaterialAlertDialogBuilder(activity)
@@ -45,7 +47,10 @@ object OrderPickDialog {
         dialog.setOnShowListener {
             val rv = dialog.findViewById<RecyclerView>(R.id.rvOrders)
             rv?.layoutManager = LinearLayoutManager(activity)
-            rv?.adapter = OrderAdapter(orders, showUser, extra, addrText, table) { order ->
+            val longPress: ((OrderEntity) -> Unit)? = onLongPress?.let { cb ->
+                { order -> dialog.dismiss(); cb(order) }
+            }
+            rv?.adapter = OrderAdapter(orders, showUser, extra, addrText, table, longPress) { order ->
                 dialog.dismiss()
                 onPick(order)
             }
@@ -60,11 +65,13 @@ object OrderPickDialog {
         private val extra: ((OrderEntity) -> String?)?,
         private val addrText: ((OrderEntity) -> String?)?,
         private val table: ((OrderEntity) -> List<List<String>>?)?,
+        private val onLongPress: ((OrderEntity) -> Unit)?,
         private val onClick: (OrderEntity) -> Unit
     ) : RecyclerView.Adapter<OrderAdapter.VH>() {
 
         class VH(view: View) : RecyclerView.ViewHolder(view) {
             val tvId: TextView = view.findViewById(R.id.tvOrderId)
+            val tvStatus: TextView = view.findViewById(R.id.tvOrderStatus)
             val tvAddr: TextView = view.findViewById(R.id.tvOrderAddr)
             val llTable: LinearLayout = view.findViewById(R.id.llOrderTable)
             val tvAmount: TextView = view.findViewById(R.id.tvOrderAmount)
@@ -80,6 +87,9 @@ object OrderPickDialog {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val order = orders[position]
             holder.tvId.text = "订单号：${order.orderId.take(20)}"
+            val statusLabel = OrderManager.STATUS_LABELS[order.status] ?: order.status
+            holder.tvStatus.text = "状态：$statusLabel"
+            holder.tvStatus.setTextColor(Ui.orderStatusColor(order.status))
             val rows = table?.invoke(order)
             if (rows == null) {
                 holder.llTable.visibility = View.GONE
@@ -106,6 +116,12 @@ object OrderPickDialog {
                     (if (extraText.isNullOrBlank()) "" else " | $extraText")
             holder.tvTime.text = order.createdAt.take(16)
             holder.itemView.setOnClickListener { onClick(order) }
+            if (onLongPress != null) {
+                holder.itemView.setOnLongClickListener {
+                    onLongPress.invoke(order)
+                    true
+                }
+            }
         }
 
         /** 与结算页商品详情一致的四列表格行：名称列左对齐可换行，其余列垂直居中 */

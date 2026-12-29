@@ -19,6 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import android.util.LruCache
 
+/** 异步图片加载：20MB LruCache + 协程解码，view.tag 记录 Job 避免列表滚动时错位加载 */
 object ImageLoader {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val cache = LruCache<String, Bitmap>(20 * 1024 * 1024)

@@ -179,7 +179,7 @@ class ProductScreen(Screen):
         #     # ("热门", ProductCategory.FEATURED),
         #     ("清洁", ProductCategory.CLEAN),
         #     ("文具", ProductCategory.STATIONERY),
-        #     ("电子产品", ProductCategory.ELECTRONICS)
+        #     ("电子", ProductCategory.ELECTRONICS)
         # ]
         # tabs1 = ProductTabs(categories[:])
         # tabs2 = ProductTabs(categories[4:])

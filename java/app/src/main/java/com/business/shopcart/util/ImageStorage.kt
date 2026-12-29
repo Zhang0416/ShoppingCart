@@ -17,6 +17,7 @@ sealed class ImageSource {
     object Placeholder : ImageSource()
 }
 
+/** 商品图片存储：运行时文件存 files/images（外部私有目录），预置图走 assets；resolve 统一四级回退解析来源 */
 object ImageStorage {
     private const val ASSET_PREFIX = "screens/assets/image/"
     const val NO_PIC_ASSET = "screens/assets/image/no_pic.jpg"

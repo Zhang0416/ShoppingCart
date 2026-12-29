@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.business.shopcart.data.entity.OrderEntity
 
+/** 订单主表访问：findByUser 按下单时间倒序供「我的订单」展示，updateStatus 供状态编辑 */
 @Dao
 interface OrderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -22,6 +23,9 @@ interface OrderDao {
 
     @Query("SELECT * FROM orders WHERE orderId = :orderId LIMIT 1")
     suspend fun findById(orderId: String): OrderEntity?
+
+    @Query("UPDATE orders SET status = :status, updatedAt = :updatedAt WHERE orderId = :orderId")
+    suspend fun updateStatus(orderId: String, status: String, updatedAt: String)
 
     @Query("DELETE FROM orders WHERE orderId = :orderId")
     suspend fun deleteById(orderId: String)

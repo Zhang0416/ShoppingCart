@@ -1,5 +1,6 @@
 package com.business.shopcart.util
 
+/** 收货地址编码：「收货人~电话~地址」单串存储，地址段允许包含 ~（按首两段切分），收货人/电话禁止含 ~ */
 object AddressCodec {
     const val SEPARATOR = "~"
 

@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+/** 全局 Application：单例持有数据库、各业务管理器与内存购物车；启动时恢复登录态并导入种子数据 */
 class App : Application() {
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

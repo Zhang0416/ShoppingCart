@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="4dp"
+    app:cardBackgroundColor="@android:color/transparent"
     app:cardCornerRadius="10dp"
     app:cardElevation="2dp">
 
@@ -46,8 +47,11 @@
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
                 android:layout_weight="1"
+                android:backgroundTint="#E3F2FD"
                 android:text="编辑"
+                android:textColor="#1565C0"
                 android:textSize="12sp" />
 
             <com.google.android.material.button.MaterialButton
@@ -55,9 +59,11 @@
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
                 android:layout_weight="1"
+                android:backgroundTint="#FFEBEE"
                 android:text="删除"
-                android:textColor="#E67F1A"
+                android:textColor="#C62828"
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>

@@ -5,7 +5,7 @@
     "description": "A17 Pro芯片，钛金属设计，超视网膜XDR显示屏",
     "price": 8099.1,
     "suggest": 8999.0,
-    "category": "电子产品",
+    "category": "电子",
     "stock": 46,
     "unit": "台",
     "images": [
@@ -26,7 +26,7 @@
     "description": "13.6英寸Liquid视网膜显示屏，M2芯片",
     "price": 8499.0,
     "suggest": 8999.0,
-    "category": "电子产品",
+    "category": "电子",
     "stock": 28,
     "unit": "台",
     "images": [
@@ -46,7 +46,7 @@
     "description": "纯棉材质，舒适透气，多色可选",
     "price": 269.1,
     "suggest": 299.0,
-    "category": "服装服饰",
+    "category": "服装",
     "stock": 92,
     "unit": "件",
     "images": [
@@ -78,7 +78,7 @@
     "description": "Java编程经典书籍，第5版",
     "price": 89.0,
     "suggest": 99.0,
-    "category": "图书音像",
+    "category": "图书",
     "stock": 188,
     "unit": "本",
     "images": [
@@ -96,7 +96,7 @@
     "description": "比利时进口巧克力，精美包装",
     "price": 179.1,
     "suggest": 199.0,
-    "category": "食品饮料",
+    "category": "食品",
     "stock": 144,
     "unit": "盒",
     "images": [
@@ -114,7 +114,7 @@
     "description": "心率监测，血氧饱和度，计步、睡眠，GPS定位，50米防水",
     "price": 1169.1,
     "suggest": 1299.0,
-    "category": "电子产品",
+    "category": "电子",
     "stock": 79,
     "unit": "个",
     "images": [
@@ -134,7 +134,7 @@
     "description": "透气网面，减震鞋底，跑步健身",
     "price": 359.1,
     "suggest": 399.0,
-    "category": "服装服饰",
+    "category": "服装",
     "stock": 115,
     "unit": "双",
     "images": [
@@ -152,7 +152,7 @@
     "description": "降噪功能，30小时续航，蓝牙5.2",
     "price": 539.1,
     "suggest": 599.0,
-    "category": "电子产品",
+    "category": "电子",
     "stock": 195,
     "unit": "副",
     "images": [
@@ -170,7 +170,7 @@
     "description": "12.7英寸144Hz显示屏，MTK天玑8300处理器，8GB+256GB大存储",
     "price": 2299.0,
     "suggest": 2599.0,
-    "category": "电子产品",
+    "category": "电子",
     "stock": 34,
     "unit": "台",
     "images": [
@@ -192,7 +192,7 @@
     "description": "主动降噪，无线充电，超长续航，IP54防水",
     "price": 1499.0,
     "suggest": 1699.0,
-    "category": "电子产品",
+    "category": "电子",
     "stock": 67,
     "unit": "副",
     "images": [
@@ -214,7 +214,7 @@
     "description": "100%纯棉，圆领设计，多色可选，适合春夏穿着",
     "price": 89.0,
     "suggest": 129.0,
-    "category": "服装服饰",
+    "category": "服装",
     "stock": 199,
     "unit": "件",
     "images": [
@@ -246,7 +246,7 @@
     "description": "经典直筒版型，弹力面料，百搭款式",
     "price": 199.0,
     "suggest": 259.0,
-    "category": "服装服饰",
+    "category": "服装",
     "stock": 149,
     "unit": "条",
     "images": [
@@ -278,7 +278,7 @@
     "description": "多种口味混合装，酥脆可口，休闲零食",
     "price": 29.9,
     "suggest": 39.9,
-    "category": "食品饮料",
+    "category": "食品",
     "stock": 300,
     "unit": "包",
     "images": [
@@ -303,7 +303,7 @@
     "description": "新鲜纯牛奶，营养早餐，高钙低脂",
     "price": 59.0,
     "suggest": 69.0,
-    "category": "食品饮料",
+    "category": "食品",
     "stock": 200,
     "unit": "箱",
     "images": [
@@ -324,7 +324,7 @@
     "description": "Python入门经典书籍，理论与实践结合",
     "price": 79.0,
     "suggest": 99.0,
-    "category": "图书音像",
+    "category": "图书",
     "stock": 150,
     "unit": "本",
     "images": [
@@ -404,7 +404,7 @@
     "description": "免手洗拖地神器，铝合金杆加厚布，懒人清洁",
     "price": 89.0,
     "suggest": 119.0,
-    "category": "家居用品",
+    "category": "家居",
     "stock": 120,
     "unit": "套",
     "images": [
@@ -425,7 +425,7 @@
     "description": "塑料收纳箱，衣柜衣橱整理，内衣袜子分格",
     "price": 39.9,
     "suggest": 59.0,
-    "category": "家居用品",
+    "category": "家居",
     "stock": 180,
     "unit": "套",
     "images": [
@@ -446,7 +446,7 @@
     "description": "纯棉床单被套，活性印花，多规格可选",
     "price": 199.0,
     "suggest": 299.0,
-    "category": "家居用品",
+    "category": "家居",
     "stock": 85,
     "unit": "套",
     "images": [

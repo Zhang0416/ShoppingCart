@@ -9,8 +9,8 @@ import com.google.android.material.snackbar.Snackbar
 object Ui {
     fun ok(view: View, message: String) {
         Snackbar.make(view, message, Snackbar.LENGTH_LONG)
-            .setBackgroundTint(0xFF333333.toInt())
-            .setTextColor(0xFF33CC33.toInt())
+            .setBackgroundTint(0xFF2E7D32.toInt())
+            .setTextColor(0xFFFFFFFF.toInt())
             .show()
     }
 
@@ -23,6 +23,15 @@ object Ui {
 
     fun info(context: Context, message: String) {
         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** 订单状态着色：已完成绿、已发货蓝、待处理橙、已取消灰、未知深灰 */
+    fun orderStatusColor(status: String): Int = when (status) {
+        "delivered" -> 0xFF2E7D32.toInt()
+        "shipped" -> 0xFF1565C0.toInt()
+        "pending" -> 0xFFEF6C00.toInt()
+        "cancelled" -> 0xFF757575.toInt()
+        else -> 0xFF616161.toInt()
     }
 
     /** 对话框底部按钮统一处理：返回/后退浅橙底；关闭/取消置灰；两个按钮靠左右两端自然宽度；三个及以上等间距铺满 */

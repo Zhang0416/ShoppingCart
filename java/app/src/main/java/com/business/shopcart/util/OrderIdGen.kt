@@ -3,6 +3,7 @@ package com.business.shopcart.util
 import java.security.MessageDigest
 import java.security.SecureRandom
 
+/** 订单号生成：20 字节随机数取 SHA-1，得 40 位十六进制字符串，全局唯一 */
 object OrderIdGen {
     private val secureRandom = SecureRandom()
 

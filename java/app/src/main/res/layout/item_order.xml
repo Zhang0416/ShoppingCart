@@ -22,6 +22,14 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/tvOrderStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/tvOrderAddr"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

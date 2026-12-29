@@ -17,6 +17,7 @@ import com.business.shopcart.data.entity.OrderItemEntity
 import com.business.shopcart.data.entity.Product
 import com.business.shopcart.data.entity.User
 
+/** Room 数据库入口：6 张表，单例模式 */
 @Database(
     entities = [User::class, Address::class, Category::class, Product::class, OrderEntity::class, OrderItemEntity::class],
     version = 1,

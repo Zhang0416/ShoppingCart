@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.business.shopcart.data.entity.OrderItemEntity
 
+/** 订单明细表访问：随订单整体写入/删除 */
 @Dao
 interface OrderItemDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)

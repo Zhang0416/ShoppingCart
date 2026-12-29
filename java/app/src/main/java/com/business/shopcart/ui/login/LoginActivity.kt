@@ -13,6 +13,7 @@ import com.business.shopcart.util.showStyled
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 
+/** 登录页：手机号+密码登录、注册、演示登录三个入口 */
 class LoginActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLoginBinding

@@ -21,6 +21,7 @@ import com.business.shopcart.util.Ui
 import com.business.shopcart.util.showStyled
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
+/** 首页：商品/订单/库存/个人中心四大入口，右上角购物车带数量徽章 */
 class HomeActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityHomeBinding

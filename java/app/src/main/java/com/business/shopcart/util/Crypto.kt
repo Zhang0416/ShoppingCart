@@ -3,6 +3,7 @@ package com.business.shopcart.util
 import java.security.MessageDigest
 import java.security.SecureRandom
 
+/** 密码工具：SHA-256(盐+密码) 哈希，盐为 16 字节随机数 */
 object Crypto {
     private val secureRandom = SecureRandom()
 

@@ -12,6 +12,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 
+/** 种子数据导入器：首次启动（或重装后）把 assets 的 data 目录 JSON 灌入空库，密码明文自动转哈希 */
 class SeedImporter(
     private val context: Context,
     private val db: AppDatabase,
@@ -19,6 +20,7 @@ class SeedImporter(
 ) {
     private val gson = Gson()
 
+    /** 仅当未标记 seeded 且用户表为空时导入，幂等 */
     suspend fun seedIfEmpty() {
         if (prefs.seeded) return
         if (db.userDao().count() > 0) {

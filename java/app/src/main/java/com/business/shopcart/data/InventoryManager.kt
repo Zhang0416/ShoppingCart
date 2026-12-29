@@ -11,6 +11,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
+/** 库存管理：分类与商品的增删改查，图片落盘到 files/images 下按分类英文目录归档 */
 class InventoryManager(
     private val context: Context,
     private val categoryDao: CategoryDao,

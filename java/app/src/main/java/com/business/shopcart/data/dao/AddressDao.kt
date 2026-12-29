@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.business.shopcart.data.entity.Address
 
+/** 收货地址表访问：findByUser 按 position 升序即列表展示顺序 */
 @Dao
 interface AddressDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)

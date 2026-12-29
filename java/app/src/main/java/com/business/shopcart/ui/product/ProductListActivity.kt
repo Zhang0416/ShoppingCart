@@ -27,6 +27,7 @@ import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.launch
 
+/** 商品列表页：网格双列，支持分类筛选、关键词搜索，点卡片看详情、加购（右上角购物车徽章） */
 class ProductListActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityProductListBinding
@@ -76,6 +77,7 @@ class ProductListActivity : AppCompatActivity() {
         }
     }
 
+    /** 筛选链：分类（全部/热门/具体类）→ 搜索词匹配名称与描述 */
     private fun applyFilter() {
         var list = allProducts
         if (categoryFilter == "热门") {

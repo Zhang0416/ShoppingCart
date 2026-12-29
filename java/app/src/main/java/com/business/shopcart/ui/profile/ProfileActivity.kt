@@ -22,11 +22,11 @@ import com.business.shopcart.data.ZipMigrator
 import com.business.shopcart.data.entity.Address
 import com.business.shopcart.data.entity.User
 import com.business.shopcart.databinding.ActivityProfileBinding
-import com.business.shopcart.databinding.DialogAddressFormBinding
 import com.business.shopcart.databinding.DialogPrinterBinding
 import com.business.shopcart.databinding.ItemManageAddressBinding
 import com.business.shopcart.databinding.ItemPrinterDeviceBinding
 import com.business.shopcart.printer.BluetoothPrinterManager
+import com.business.shopcart.ui.common.AddressFormDialog
 import com.business.shopcart.ui.login.LoginActivity
 import com.business.shopcart.util.Ui
 import com.business.shopcart.util.showStyled
@@ -263,42 +263,7 @@ class ProfileActivity : AppCompatActivity() {
     }
 
     private fun showAddressForm(userId: Long, address: Address?) {
-        val form = DialogAddressFormBinding.inflate(layoutInflater)
-        address?.let {
-            form.etAddrName.setText(it.name)
-            form.etAddrPhone.setText(it.phone)
-            form.etAddrDetail.setText(it.address)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(if (address == null) "新增地址" else "编辑地址")
-            .setView(form.root)
-            .setPositiveButton(if (address == null) "新增" else "保存", null)
-            .setNegativeButton("取消", null)
-            .showStyled()
-            .also { dialog ->
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val name = form.etAddrName.text?.toString()?.trim().orEmpty()
-                    val phone = form.etAddrPhone.text?.toString()?.trim().orEmpty()
-                    val detail = form.etAddrDetail.text?.toString()?.trim().orEmpty()
-                    lifecycleScope.launch {
-                        val (ok, msg) = withContext(Dispatchers.IO) {
-                            if (address == null) {
-                                app.userManager.addAddress(userId, name, phone, detail)
-                            } else {
-                                app.userManager.updateAddress(address.id, name, phone, detail)
-                            }
-                        }
-                        if (ok) {
-                            dialog.dismiss()
-                            Ui.ok(binding.root, msg)
-                            // 刷新地址列表
-                            showAddressesDialog()
-                        } else {
-                            Ui.error(form.root, msg)
-                        }
-                    }
-                }
-            }
+        AddressFormDialog.show(this, userId, address) { showAddressesDialog() }
     }
 
     private fun confirmDeleteAddress(address: Address) {

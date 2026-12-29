@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.business.shopcart.data.entity.Product
 
+/** 商品表访问：upsertAll 用于数据迁移整表导入，insert/update 用于单品管理 */
 @Dao
 interface ProductDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)

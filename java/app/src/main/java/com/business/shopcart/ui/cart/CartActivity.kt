@@ -24,6 +24,7 @@ import com.business.shopcart.data.entity.OrderEntity
 import com.business.shopcart.data.entity.OrderItemEntity
 import com.business.shopcart.databinding.ActivityCartBinding
 import com.business.shopcart.ui.checkout.CheckoutActivity
+import com.business.shopcart.ui.common.AddressFormDialog
 import com.business.shopcart.ui.common.OrderPickDialog
 import com.business.shopcart.ui.product.ProductListActivity
 import com.business.shopcart.util.AddressCodec
@@ -42,6 +43,8 @@ class CartActivity : AppCompatActivity() {
 
     private var hasSelectedAddress = false
     private var selectedAddress: String = ""
+    /** 当前选中收件人是否存在匹配的历史订单（决定导入折扣是否可用） */
+    private var addressHasOrders = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,13 +85,15 @@ class CartActivity : AppCompatActivity() {
             binding.tvTotal.text = " 购物车为空 "
             binding.btnCheckout.text = "去选购"
             binding.btnImport.isEnabled = false
+            binding.btnImport.backgroundTintList =
+                android.content.res.ColorStateList.valueOf(0xFF808080.toInt())
             return
         }
         binding.rvCart.visibility = View.VISIBLE
         binding.cardAddress.visibility = View.VISIBLE
         binding.tvEmpty.visibility = View.GONE
         binding.btnCheckout.text = "去结算"
-        binding.btnImport.isEnabled = hasSelectedAddress
+        applyImportButtonState()
 
         adapter.refresh()
 
@@ -105,35 +110,47 @@ class CartActivity : AppCompatActivity() {
 
     // ===== 地址 =====
 
-    private fun openAddressMenu() {
+    private fun openAddressMenu(preselectId: Long? = null) {
         val user = app.currentUser ?: return
         lifecycleScope.launch {
             val addresses = app.userManager.listAddresses(user.id)
-            if (addresses.isEmpty()) {
-                Ui.error(binding.root, "暂无收货地址，请到个人中心添加")
-                return@launch
-            }
             val dialog = MaterialAlertDialogBuilder(this@CartActivity)
                 .setTitle("选择收件人信息")
                 .setView(R.layout.dialog_address_pick)
+                .setPositiveButton("新增地址", null)
                 .setNegativeButton("取消", null)
                 .create()
             dialog.setOnShowListener {
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    dialog.dismiss()
+                    AddressFormDialog.show(this@CartActivity, user.id) { newAddr ->
+                        openAddressMenu(newAddr?.id)
+                    }
+                }
                 val rv = dialog.findViewById<RecyclerView>(R.id.rvPickAddresses)
                 rv?.layoutManager = LinearLayoutManager(this@CartActivity)
-                rv?.adapter = AddressPickAdapter(addresses) { addr ->
+                rv?.adapter = AddressPickAdapter(addresses, preselectId) { addr ->
                     dialog.dismiss()
                     selectedAddress = AddressCodec.encode(addr.name, addr.phone, addr.address)
                     hasSelectedAddress = true
                     binding.tvAddress.text = selectedAddress
-                    binding.btnImport.isEnabled = true
-                    binding.btnImport.backgroundTintList =
-                        android.content.res.ColorStateList.valueOf(0xFFE5801A.toInt())
+                    lifecycleScope.launch {
+                        addressHasOrders = loadRecipientOrders().isNotEmpty()
+                        applyImportButtonState()
+                    }
                 }
             }
             dialog.show()
             Ui.styleDialogButtons(dialog)
         }
+    }
+
+    /** 导入折扣可用性：选了收件人且其存在匹配的历史订单时橙色可点，否则灰色不可点 */
+    private fun applyImportButtonState() {
+        val enabled = hasSelectedAddress && addressHasOrders
+        binding.btnImport.isEnabled = enabled
+        binding.btnImport.backgroundTintList =
+            android.content.res.ColorStateList.valueOf(if (enabled) 0xFFE5801A.toInt() else 0xFF808080.toInt())
     }
 
     // ===== 导入历史订单 =====
@@ -335,10 +352,11 @@ class CartActivity : AppCompatActivity() {
     /** 收件人选择列表：卡片 + 单选标记 */
     inner class AddressPickAdapter(
         private val addresses: List<Address>,
+        preselectId: Long?,
         private val onPick: (Address) -> Unit
     ) : RecyclerView.Adapter<AddressPickAdapter.VH>() {
 
-        private var selectedId: Long = addresses.firstOrNull()?.id ?: -1L
+        private var selectedId: Long = preselectId ?: addresses.firstOrNull()?.id ?: -1L
 
         inner class VH(view: View) : RecyclerView.ViewHolder(view) {
             val tvName: TextView = view.findViewById(R.id.tvPickName)

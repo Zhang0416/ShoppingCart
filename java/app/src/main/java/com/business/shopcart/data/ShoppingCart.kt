@@ -2,6 +2,7 @@ package com.business.shopcart.data
 
 import com.business.shopcart.data.entity.Product
 
+/** 购物车条目：商品快照，unitPrice 优先取折扣价；折扣价仅当低于零售价时生效 */
 class CartItem(
     val productId: String,
     val productName: String,
@@ -19,6 +20,7 @@ class CartItem(
         get() = unitPrice * quantity
 }
 
+/** 内存购物车：同品合并数量，金额口径对齐 Python ShoppingCart（subtotal 零售价合计，total 扣折扣后） */
 class ShoppingCart {
     val items = LinkedHashMap<String, CartItem>()
     var coupon: Double? = null

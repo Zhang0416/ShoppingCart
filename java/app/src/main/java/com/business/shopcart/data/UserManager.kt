@@ -9,6 +9,7 @@ import com.business.shopcart.util.Crypto
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+/** 用户与收货地址管理：注册/登录/改密/资料/地址 CRUD，密码一律哈希+盐存储 */
 class UserManager(private val userDao: UserDao, private val addressDao: AddressDao) {
 
     companion object {
@@ -70,6 +71,7 @@ class UserManager(private val userDao: UserDao, private val addressDao: AddressD
         return Result(true, "欢迎回来，${user.username}！", updated)
     }
 
+    /** 演示账号登录：不存在则创建（13800138000 / 123456），存在直接登 */
     suspend fun demoLogin(): Result {
         var demo = userDao.findByPhone("13800138000")
         if (demo == null) {

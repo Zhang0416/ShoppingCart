@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.business.shopcart.data.entity.User
 
+/** 用户表访问 */
 @Dao
 interface UserDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)

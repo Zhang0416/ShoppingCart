@@ -11,6 +11,7 @@ import com.business.shopcart.util.OrderIdGen
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+/** 订单管理：下单（事务内写订单+明细+扣库存）、查询、状态编辑、删除 */
 class OrderManager(
     private val db: AppDatabase,
     private val orderDao: OrderDao,
@@ -19,6 +20,18 @@ class OrderManager(
 ) {
     companion object {
         const val STATUS_DELIVERED = "delivered"
+        const val STATUS_PENDING = "pending"
+        const val STATUS_SHIPPED = "shipped"
+        const val STATUS_CANCELLED = "cancelled"
+
+        /** 状态码 → 中文标签，用于列表/详情展示与编辑选择 */
+        val STATUS_LABELS = linkedMapOf(
+            STATUS_PENDING to "待处理",
+            STATUS_SHIPPED to "已发货",
+            STATUS_DELIVERED to "已完成",
+            STATUS_CANCELLED to "已取消"
+        )
+
         private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     }
 
@@ -26,6 +39,7 @@ class OrderManager(
 
     suspend fun allOrders(): List<OrderEntity> = orderDao.all()
 
+    /** 当前用户订单（按下单时间倒序） */
     suspend fun ordersByUser(phone: String): List<OrderEntity> = orderDao.findByUser(phone)
 
     suspend fun itemsOf(orderId: String): List<OrderItemEntity> = orderItemDao.findByOrder(orderId)
@@ -33,6 +47,11 @@ class OrderManager(
     suspend fun deleteOrder(orderId: String) {
         orderItemDao.deleteByOrder(orderId)
         orderDao.deleteById(orderId)
+    }
+
+    /** 修改订单状态（同步刷新 updatedAt） */
+    suspend fun updateStatus(orderId: String, status: String) {
+        orderDao.updateStatus(orderId, status, now())
     }
 
     /**

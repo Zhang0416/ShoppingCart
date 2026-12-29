@@ -16,6 +16,7 @@ import com.business.shopcart.util.showStyled
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 
+/** 结算页：确认收货人、商品明细四列表格、金额汇总，提交下单（事务写库+扣库存）后跳订单页 */
 class CheckoutActivity : AppCompatActivity() {
 
     companion object {
@@ -110,6 +111,7 @@ class CheckoutActivity : AppCompatActivity() {
         return row
     }
 
+    /** 提交前逐项校验库存，通过则调用 OrderManager.placeOrder 事务下单 */
     private fun submitOrder() {
         val user = app.currentUser ?: run {
             Ui.error(binding.root, "请先登录")

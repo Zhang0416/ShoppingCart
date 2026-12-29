@@ -3,6 +3,7 @@ package com.business.shopcart.data.entity
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+/** 商品表：price 成本价、suggest 零售价，图片与规格以 JSON 字符串存储 */
 @Entity(tableName = "products")
 data class Product(
     @PrimaryKey val id: String,

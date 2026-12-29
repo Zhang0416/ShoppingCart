@@ -15,12 +15,12 @@ sys.path.append(str(Path(__file__)))
 
 
 class ProductCategory(Enum):
-    ELECTRONICS = "电子产品"
-    FOOD = "食品饮料"
-    BOOKS = "图书音像"
-    HOME = "家居用品"
-    CLOTHING = "服装服饰"
-    SHOES = "鞋子"
+    ELECTRONICS = "电子"
+    FOOD = "食品"
+    BOOKS = "图书"
+    HOME = "家居"
+    CLOTHING = "服装"
+    SHOES = "服装"
     BEAUTY = "美妆"
     CARE = "个护"
     CLEAN = "清洁"
@@ -292,12 +292,12 @@ class InventoryManager:
             except:
                 # 默认分类
                 return [
-                    Category("electronics", "电子产品", "laptop"),
-                    Category("clothing", "服装服饰", "tshirt-crew"),
-                    Category("food", "食品饮料", "food"),
-                    Category("books", "图书音像", "book"),
-                    Category("home", "家居用品", "home"),
-                    Category("beauty", "美妆个护", "face-woman")
+                    Category("electronics", "电子", "laptop"),
+                    Category("clothing", "服装", "tshirt-crew"),
+                    Category("food", "食品", "food"),
+                    Category("books", "图书", "book"),
+                    Category("home", "家居", "home"),
+                    Category("beauty", "美妆", "face-woman")
                 ]
         return []
 
@@ -495,7 +495,7 @@ class Database:
                 "description": "A17 Pro芯片，钛金属设计，超视网膜XDR显示屏",
                 "price": 8999.0,
                 "suggest": 8999.0,
-                "category": "电子产品",
+                "category": "电子",
                 "stock": 50,
                 "unit": "台",
                 "images": ["./assets/image/demo/iphone15pro.jpeg"],
@@ -513,7 +513,7 @@ class Database:
                 "description": "13.6英寸Liquid视网膜显示屏，M2芯片",
                 "price": 8499.0,
                 "suggest": 8999.0,
-                "category": "电子产品",
+                "category": "电子",
                 "stock": 30,
                 "unit": "台",
                 "images": ["./assets/image/demo/macbookairm2.png"],
@@ -528,7 +528,7 @@ class Database:
                 "price": 299.0,
                 "suggest": 299.0,
                 "unit": "件",
-                "category": "服装服饰",
+                "category": "服装",
                 "stock": 100,
                 "images": ["./assets/image/demo/tshirtman.jpeg"],
                 "rating": 4.5,
@@ -544,7 +544,7 @@ class Database:
                 "description": "Java编程经典书籍，第5版",
                 "price": 89.0,
                 "suggest": 99.0,
-                "category": "图书音像",
+                "category": "图书",
                 "stock": 200,
                 "unit": "本",
                 "images": ["https://via.placeholder.com/300x300/9b59b6/ffffff?text=书籍"],
@@ -557,7 +557,7 @@ class Database:
                 "description": "比利时进口巧克力，精美包装",
                 "price": 199.0,
                 "suggest": 199.0,
-                "category": "食品饮料",
+                "category": "食品",
                 "stock": 150,
                 "unit": "盒",
                 "images": ["https://via.placeholder.com/300x300/f39c12/ffffff?text=巧克力"],
@@ -570,7 +570,7 @@ class Database:
                 "description": "心率监测，GPS定位，50米防水",
                 "price": 1299.0,
                 "suggest": 1299.0,
-                "category": "电子产品",
+                "category": "电子",
                 "stock": 80,
                 "unit": "个",
                 "images": ["https://via.placeholder.com/300x300/1abc9c/ffffff?text=手表"],
@@ -583,7 +583,7 @@ class Database:
                 "description": "透气网面，减震鞋底，跑步健身",
                 "price": 399.0,
                 "suggest": 399.0,
-                "category": "服装服饰",
+                "category": "服装",
                 "stock": 120,
                 "unit": "双",
                 "images": ["https://via.placeholder.com/300x300/34495e/ffffff?text=运动鞋"],
@@ -596,7 +596,7 @@ class Database:
                 "description": "降噪功能，30小时续航，蓝牙5.2",
                 "price": 599.0,
                 "suggest": 599.0,
-                "category": "电子产品",
+                "category": "电子",
                 "stock": 200,
                 "unit": "副",
                 "images": ["https://via.placeholder.com/300x300/7f8c8d/ffffff?text=耳机"],

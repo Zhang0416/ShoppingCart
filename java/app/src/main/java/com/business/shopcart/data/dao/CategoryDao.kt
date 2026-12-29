@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.business.shopcart.data.entity.Category
 
+/** 商品分类表访问 */
 @Dao
 interface CategoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)

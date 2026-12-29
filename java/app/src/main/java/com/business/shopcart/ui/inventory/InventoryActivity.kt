@@ -47,6 +47,7 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
+/** 库存管理：统计/商品/分类三个 Tab，商品与分类的增删改、库存调整、图片拍摄或相册选择 */
 class InventoryActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityInventoryBinding
