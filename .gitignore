@@ -1,0 +1,5 @@
+# Claude Code 项目配置
+.claude/
+
+# 旧 Kivy 版发布 APK（体积大，不入库）
+release/
