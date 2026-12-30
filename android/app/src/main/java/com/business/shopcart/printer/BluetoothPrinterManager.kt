@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -64,6 +65,10 @@ class BluetoothPrinterManager(private val context: Context) {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val adapter: BluetoothAdapter? get() = BluetoothAdapter.getDefaultAdapter()
+
+    /** 与 Prefs 共用同一 SharedPreferences 文件，避免依赖注入时序问题 */
+    private val sp: SharedPreferences =
+        context.getSharedPreferences("shopcart_prefs", Context.MODE_PRIVATE)
 
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
@@ -221,12 +226,16 @@ class BluetoothPrinterManager(private val context: Context) {
 
         connecting = true
         setState(State.CONNECTING, device)
-
         scope.launch(Dispatchers.IO) {
             val (success, errorMsg) = doConnect(device)
             connecting = false
             withContext(Dispatchers.Main) {
                 if (success) {
+                    // 记住上次连接成功的设备，下次启动 APP 自动重连
+                    sp.edit()
+                        .putString("last_printer_address", device.address)
+                        .putString("last_printer_name", device.name)
+                        .apply()
                     setState(State.CONNECTED, device)
                     onResult?.invoke(true, "")
                 } else {
@@ -235,6 +244,18 @@ class BluetoothPrinterManager(private val context: Context) {
                 }
             }
         }
+    }
+
+    /** APP 启动时调用：上次连接成功且蓝牙可用则静默自动重连，失败不打扰用户 */
+    @SuppressLint("MissingPermission")
+    fun autoConnect() {
+        if (isConnected() || connecting) return
+        val addr = sp.getString("last_printer_address", "") ?: return
+        if (addr.isBlank()) return
+        if (!hasConnectPermission() || !isBluetoothEnabled()) return
+        val name = sp.getString("last_printer_name", "") ?: ""
+        Log.i(TAG, "自动重连上次打印机: $name ($addr)")
+        connect(DeviceInfo(name = name, address = addr))
     }
 
     @SuppressLint("MissingPermission")
@@ -629,8 +650,16 @@ class BluetoothPrinterManager(private val context: Context) {
 
     // ===== 打印 =====
 
-    /** 必须在 IO 线程调用：发现断连会先自动重连（BLE 闲置易被对端断开），再发送打印数据 */
-    fun printOrder(order: OrderEntity, items: List<OrderItemEntity>): Pair<Boolean, String> {
+    /**
+     * 必须在 IO 线程调用：发现断连会先自动重连（BLE 闲置易被对端断开），再发送打印数据。
+     * copies 为份数（逐份顺序发送），energy 为 V5G AF 能量值（浓度），默认 12000。
+     */
+    fun printOrder(
+        order: OrderEntity,
+        items: List<OrderItemEntity>,
+        copies: Int = 1,
+        energy: Int = BitmapReceiptGenerator.DEFAULT_ENERGY
+    ): Pair<Boolean, String> {
         if (!isConnected()) {
             val dev = connectedDevice
                 ?: return false to "蓝牙打印机未连接，请先在个人中心连接打印机"
@@ -643,15 +672,25 @@ class BluetoothPrinterManager(private val context: Context) {
             setState(State.CONNECTED, dev)
         }
         return try {
-            val data = BitmapReceiptGenerator.generateOrderReceipt(order, items)
-            Log.i(TAG, "发送打印数据 ${data.size} 字节")
-            if (gatt != null && writeChar != null) {
-                // 喵学王打印前先查一次设备状态（对齐 case 11 的 A3），再发数据
-                sendHandshake(V5G_QUERY_A3, "A3")
-                writeBle(data)
-            } else {
-                writeClassic(data)
+            repeat(copies.coerceAtLeast(1)) { i ->
+                val data = BitmapReceiptGenerator.generateOrderReceipt(order, items, energy)
+                Log.i(TAG, "发送打印数据 ${data.size} 字节 (第 ${i + 1}/$copies 份, energy=$energy)")
+                val ok: Boolean
+                val err: String
+                if (gatt != null && writeChar != null) {
+                    // 喵学王打印前先查一次设备状态（对齐 case 11 的 A3），再发数据
+                    sendHandshake(V5G_QUERY_A3, "A3")
+                    val r = writeBle(data)
+                    ok = r.first
+                    err = r.second
+                } else {
+                    val r = writeClassic(data)
+                    ok = r.first
+                    err = r.second
+                }
+                if (!ok) return false to err
             }
+            true to ""
         } catch (e: Exception) {
             disconnectInternal()
             setState(State.DISCONNECTED)

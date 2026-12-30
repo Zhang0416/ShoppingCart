@@ -1,6 +1,7 @@
 package com.business.shopcart.ui.orders
 
 import android.content.ContentValues
+import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaScannerConnection
 import android.os.Build
@@ -17,12 +18,12 @@ import com.business.shopcart.data.entity.OrderItemEntity
 import com.business.shopcart.databinding.ActivityOrdersBinding
 import com.business.shopcart.printer.OrderImageGenerator
 import com.business.shopcart.ui.common.OrderPickDialog
+import com.business.shopcart.ui.printer.PrintPreviewActivity
+import com.business.shopcart.ui.printer.PrinterConnectActivity
 import com.business.shopcart.util.Ui
 import com.business.shopcart.util.showStyled
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDateTime
@@ -341,7 +342,37 @@ class OrdersActivity : AppCompatActivity() {
 
     // ===== 订单详情 =====
 
-    private fun showOrderDetail(order: OrderEntity, showCost: Boolean, onBack: () -> Unit) {
+    /** 最近一次订单详情的"返回"回调：连接打印机/打印成功后重开详情时复用 */
+    private var detailOnBack: (() -> Unit)? = null
+
+    /** 打印预览返回（打印成功 RESULT_OK）：重开订单详情，打印按钮显示"打印完成"并禁用 */
+    private val printPreviewLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) reopenOrderDetail(result.data, justPrinted = true)
+        }
+
+    /** 从订单详情跳连接打印机的返回：成功后重开当前订单详情，按钮自动变为"打印" */
+    private val printerConnectLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) reopenOrderDetail(result.data)
+        }
+
+    /** 连接/打印成功回传 orderId+showCost，按缓存的 onBack 重开订单详情；justPrinted=true 时打印按钮显示"打印完成"并禁用 */
+    private fun reopenOrderDetail(data: android.content.Intent?, justPrinted: Boolean = false) {
+        if (data == null) return
+        val orderId = data.getStringExtra(com.business.shopcart.ui.printer.PrinterConnectActivity.EXTRA_ORDER_ID)
+            ?: return
+        val showCost = data.getBooleanExtra(
+            com.business.shopcart.ui.printer.PrinterConnectActivity.EXTRA_SHOW_COST, false
+        )
+        lifecycleScope.launch {
+            val o = app.orderManager.orderById(orderId) ?: return@launch
+            showOrderDetail(o, showCost, detailOnBack ?: {}, justPrinted)
+        }
+    }
+
+    private fun showOrderDetail(order: OrderEntity, showCost: Boolean, onBack: () -> Unit, justPrinted: Boolean = false) {
+        detailOnBack = onBack
         lifecycleScope.launch {
             val items = app.orderManager.itemsOf(order.orderId)
 
@@ -376,14 +407,68 @@ class OrdersActivity : AppCompatActivity() {
             }
             view.findViewById<android.widget.TextView>(R.id.tvOrderSummary).text = buildOrderSummaryText(order, items)
 
+            val printerConnected = app.printerManager.isConnected()
+            // 打印完成后本次详情显示"打印完成"（禁用）；其他情况按连接状态切换
+            val printLabel = when {
+                justPrinted -> "打印完成"
+                printerConnected -> "打印"
+                else -> "连接打印机"
+            }
             val builder = MaterialAlertDialogBuilder(this@OrdersActivity)
                 .setTitle("订单详情")
                 .setView(view)
                 .setNeutralButton("返回") { _, _ -> onBack() }
-                .setPositiveButton("打印") { _, _ -> printOrder(order, items) }
+                .setPositiveButton(printLabel) { dialog, _ ->
+                    if (justPrinted) return@setPositiveButton
+                    if (printerConnected) {
+                        openPrintPreview(order, showCost)
+                    } else {
+                        dialog.dismiss()
+                        val intent = Intent(this@OrdersActivity, PrinterConnectActivity::class.java)
+                        intent.putExtra(PrinterConnectActivity.EXTRA_ORDER_ID, order.orderId)
+                        intent.putExtra(PrinterConnectActivity.EXTRA_SHOW_COST, showCost)
+                        printerConnectLauncher.launch(intent)
+                    }
+                }
                 .setNegativeButton("保存") { _, _ -> saveOrderImage(order, items) }
-            builder.showStyled()
+            builder.showStyled().also { dialog ->
+                // 打印完成后禁用"打印完成"按钮，防重复打印
+                if (justPrinted) {
+                    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.isEnabled = false
+                }
+                // 三按钮全改自然宽度 + Space 推开，防"连接打印机"5 字在均分宽度下被截断
+                val bar = listOfNotNull(
+                    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE),
+                    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL),
+                    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                ).firstOrNull()?.parent as? android.widget.LinearLayout ?: return@also
+                val visible = (0 until bar.childCount)
+                    .map { bar.getChildAt(it) }
+                    .filter { it.visibility == android.view.View.VISIBLE && it is android.widget.Button }
+                if (visible.size == 3) {
+                    for (v in visible) {
+                        v.layoutParams = android.widget.LinearLayout.LayoutParams(
+                            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+                    for (i in 1..2) {
+                        bar.addView(
+                            android.widget.Space(bar.context),
+                            bar.indexOfChild(visible[i]),
+                            android.widget.LinearLayout.LayoutParams(0, 1, 1f)
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    private fun openPrintPreview(order: OrderEntity, showCost: Boolean) {
+        val intent = Intent(this, PrintPreviewActivity::class.java)
+        intent.putExtra(PrintPreviewActivity.EXTRA_ORDER_ID, order.orderId)
+        intent.putExtra(PrintPreviewActivity.EXTRA_SHOW_COST, showCost)
+        printPreviewLauncher.launch(intent)
     }
 
     private fun buildOrderInfoText(order: OrderEntity): android.text.SpannableString {
@@ -515,20 +600,7 @@ class OrdersActivity : AppCompatActivity() {
             .showStyled()
     }
 
-    // ===== 打印 / 保存长图 =====
-
-    private fun printOrder(order: OrderEntity, items: List<OrderItemEntity>) {
-        lifecycleScope.launch {
-            val (success, error) = withContext(Dispatchers.IO) {
-                app.printerManager.printOrder(order, items)
-            }
-            if (success) {
-                Ui.ok(binding.root, "订单已发送到打印机")
-            } else {
-                Ui.error(binding.root, "打印失败: $error")
-            }
-        }
-    }
+    // ===== 保存长图 =====
 
     private fun saveOrderImage(order: OrderEntity, items: List<OrderItemEntity>) {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {

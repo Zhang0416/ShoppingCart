@@ -57,6 +57,13 @@
         <activity
             android:name=".ui.profile.ProfileActivity"
             android:screenOrientation="portrait" />
+        <activity
+            android:name=".ui.printer.PrinterConnectActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.ShopCart.DialogActivity" />
+        <activity
+            android:name=".ui.printer.PrintPreviewActivity"
+            android:screenOrientation="portrait" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

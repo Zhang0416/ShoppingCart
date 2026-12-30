@@ -76,6 +76,8 @@ class App : Application() {
             seedImporter.seedIfEmpty()
             inventoryManager.normalizeLegacyCategories()
         }
+        // 上次连接成功的打印机，启动时静默自动重连（失败不打扰用户）
+        printerManager.autoConnect()
     }
 
     private fun readVersionName(): String {

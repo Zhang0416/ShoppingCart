@@ -1,18 +1,13 @@
 package com.business.shopcart.ui.profile
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -22,12 +17,10 @@ import com.business.shopcart.data.ZipMigrator
 import com.business.shopcart.data.entity.Address
 import com.business.shopcart.data.entity.User
 import com.business.shopcart.databinding.ActivityProfileBinding
-import com.business.shopcart.databinding.DialogPrinterBinding
 import com.business.shopcart.databinding.ItemManageAddressBinding
-import com.business.shopcart.databinding.ItemPrinterDeviceBinding
-import com.business.shopcart.printer.BluetoothPrinterManager
 import com.business.shopcart.ui.common.AddressFormDialog
 import com.business.shopcart.ui.login.LoginActivity
+import com.business.shopcart.ui.printer.PrinterConnectActivity
 import com.business.shopcart.util.Ui
 import com.business.shopcart.util.showStyled
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -388,127 +381,8 @@ class ProfileActivity : AppCompatActivity() {
 
     // ===== 蓝牙打印机 =====
 
-    private lateinit var printerBinding: DialogPrinterBinding
-    private lateinit var printerAdapter: PrinterDeviceAdapter
-    private var printerDialog: AlertDialog? = null
-
-    private val bluetoothPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-            val allGranted = grants.values.all { it }
-            if (allGranted) {
-                startScanPrinter()
-            } else {
-                Ui.error(binding.root, "需要蓝牙权限才能扫描设备")
-            }
-        }
-
     private fun showPrinterDialog() {
-        printerBinding = DialogPrinterBinding.inflate(layoutInflater)
-        printerAdapter = PrinterDeviceAdapter { device ->
-            connectPrinter(device)
-        }
-        printerBinding.rvPrinterDevices.layoutManager = LinearLayoutManager(this)
-        printerBinding.rvPrinterDevices.adapter = printerAdapter
-
-        printerBinding.btnScanPrinter.setOnClickListener { requestBluetoothPermissionAndScan() }
-        printerBinding.btnDisconnectPrinter.setOnClickListener {
-            app.printerManager.disconnect()
-            printerBinding.tvPrinterStatus.text = "状态: 未连接"
-            printerBinding.tvPrinterDevice.text = "设备: 无"
-            printerAdapter.submit(emptyList())
-        }
-
-        app.printerManager.setStateCallback { state, device, error ->
-            updatePrinterUi(state, device, error)
-        }
-
-        updatePrinterUi(
-            app.printerManager.state,
-            app.printerManager.connectedDevice,
-            app.printerManager.lastError
-        )
-
-        printerDialog = MaterialAlertDialogBuilder(this)
-            .setTitle("连接蓝牙打印机")
-            .setView(printerBinding.root)
-            .setNegativeButton("关闭") { _, _ ->
-                app.printerManager.setStateCallback(null)
-            }
-            .showStyled()
-    }
-
-    private fun updatePrinterUi(
-        state: BluetoothPrinterManager.State,
-        device: BluetoothPrinterManager.DeviceInfo?,
-        error: String
-    ) {
-        if (!::printerBinding.isInitialized) return
-        val statusText = when (state) {
-            BluetoothPrinterManager.State.DISCONNECTED -> "状态: 未连接"
-            BluetoothPrinterManager.State.SCANNING -> "状态: 正在扫描..."
-            BluetoothPrinterManager.State.CONNECTING -> "状态: 正在连接..."
-            BluetoothPrinterManager.State.CONNECTED -> "状态: 已连接"
-            BluetoothPrinterManager.State.ERROR -> "状态: 错误 - ${error.ifBlank { "未知错误" }}"
-        }
-        printerBinding.tvPrinterStatus.text = statusText
-
-        if (device != null && state == BluetoothPrinterManager.State.CONNECTED) {
-            printerBinding.tvPrinterDevice.text = "设备: ${device.name} (${device.address})"
-        } else if (state == BluetoothPrinterManager.State.SCANNING) {
-            printerBinding.tvPrinterDevice.text = "正在搜索附近的蓝牙设备..."
-        } else {
-            printerBinding.tvPrinterDevice.text = "设备: 无"
-        }
-    }
-
-    private fun requestBluetoothPermissionAndScan() {
-        val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT
-            )
-        } else {
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        val allGranted = needed.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-        }
-        if (allGranted) {
-            startScanPrinter()
-        } else {
-            bluetoothPermissionLauncher.launch(needed)
-        }
-    }
-
-    private fun startScanPrinter() {
-        if (!app.printerManager.isBluetoothEnabled()) {
-            Ui.error(binding.root, "请先开启手机蓝牙")
-            return
-        }
-        printerBinding.tvPrinterStatus.text = "状态: 正在扫描..."
-        app.printerManager.scanDevices { devices ->
-            if (!::printerBinding.isInitialized) return@scanDevices
-            if (devices.isEmpty()) {
-                Ui.info(this, "未发现已配对设备，请先在系统设置中配对打印机")
-            }
-            printerAdapter.submit(devices)
-        }
-    }
-
-    private fun connectPrinter(device: BluetoothPrinterManager.DeviceInfo) {
-        if (!::printerBinding.isInitialized) return
-        printerBinding.tvPrinterStatus.text = "状态: 正在连接 ${device.name}..."
-        app.printerManager.connect(device) { success, msg ->
-            if (!::printerBinding.isInitialized) return@connect
-            if (success) {
-                Ui.ok(binding.root, "已连接: ${device.name}")
-                printerDialog?.dismiss()
-                app.printerManager.setStateCallback(null)
-            } else {
-                Ui.error(binding.root, "连接失败: $msg")
-                printerAdapter.submit(emptyList())
-            }
-        }
+        startActivity(Intent(this, PrinterConnectActivity::class.java))
     }
 
     // ===== 数据迁移 =====
@@ -621,39 +495,6 @@ class ProfileActivity : AppCompatActivity() {
             holder.b.tvAddrDetail.text = "地址：${addr.address}"
             holder.b.btnAddrEdit.setOnClickListener { onEdit(addr) }
             holder.b.btnAddrDelete.setOnClickListener { onDelete(addr) }
-        }
-    }
-
-    // ===== 打印机设备 Adapter =====
-
-    class PrinterDeviceAdapter(
-        private val onConnect: (BluetoothPrinterManager.DeviceInfo) -> Unit
-    ) : RecyclerView.Adapter<PrinterDeviceAdapter.VH>() {
-
-        private var items = listOf<BluetoothPrinterManager.DeviceInfo>()
-
-        fun submit(list: List<BluetoothPrinterManager.DeviceInfo>) {
-            items = list
-            notifyDataSetChanged()
-        }
-
-        class VH(val b: ItemPrinterDeviceBinding) : RecyclerView.ViewHolder(b.root)
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val b = ItemPrinterDeviceBinding.inflate(
-                LayoutInflater.from(parent.context), parent, false
-            )
-            return VH(b)
-        }
-
-        override fun getItemCount(): Int = items.size
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val dev = items[position]
-            val pairedTag = if (dev.paired) " [已配对]" else ""
-            holder.b.tvDeviceName.text = "${dev.name}$pairedTag"
-            holder.b.tvDeviceAddress.text = dev.address
-            holder.b.root.setOnClickListener { onConnect(dev) }
         }
     }
 }

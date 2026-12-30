@@ -44,6 +44,8 @@ class OrderManager(
 
     suspend fun itemsOf(orderId: String): List<OrderItemEntity> = orderItemDao.findByOrder(orderId)
 
+    suspend fun orderById(orderId: String): OrderEntity? = orderDao.findById(orderId)
+
     suspend fun deleteOrder(orderId: String) {
         orderItemDao.deleteByOrder(orderId)
         orderDao.deleteById(orderId)

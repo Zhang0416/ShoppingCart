@@ -29,6 +29,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("seeded", false)
         set(value) = sp.edit().putBoolean("seeded", value).apply()
 
+    /** 上次连接成功的打印机：下次启动 APP 时自动重连 */
+    var lastPrinterAddress: String
+        get() = sp.getString("last_printer_address", "") ?: ""
+        set(value) = sp.edit().putString("last_printer_address", value).apply()
+
+    var lastPrinterName: String
+        get() = sp.getString("last_printer_name", "") ?: ""
+        set(value) = sp.edit().putString("last_printer_name", value).apply()
+
     fun logout() {
         sp.edit().remove("current_user_id").apply()
     }

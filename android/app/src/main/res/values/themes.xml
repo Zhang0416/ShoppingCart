@@ -10,6 +10,12 @@
         <item name="materialButtonStyle">@style/ShopCart.Button</item>
     </style>
 
+    <!-- 弹窗式 Activity（打印机连接页）：浮动窗口 + 圆角白底，宽度由代码设为 92% 屏 -->
+    <style name="Theme.ShopCart.DialogActivity" parent="Theme.ShopCart">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_activity</item>
+    </style>
+
     <!-- 全局按钮：白色半透明按压水波纹，随手指离开后自动恢复 -->
     <style name="ShopCart.Button" parent="Widget.Material3.Button">
         <item name="rippleColor">#4DFFFFFF</item>
